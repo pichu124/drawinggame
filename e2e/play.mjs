@@ -1,0 +1,199 @@
+// Plays the real page in a real browser: photo in, game out.
+import { mkdirSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { createServer } from 'vite'
+
+const { chromium, devices } = createRequire('/')('playwright')
+const out = new URL('./out/', import.meta.url).pathname
+mkdirSync(out, { recursive: true })
+
+const server = await createServer({ server: { port: 5199, host: '127.0.0.1' }, logLevel: 'error' })
+await server.listen()
+const url = 'http://127.0.0.1:5199/'
+const browser = await chromium.launch()
+
+/** Make a photo of a made-up drawing, as JPEG bytes, using the page's own code. */
+async function makePhoto(page, what) {
+  const b64 = await page.evaluate(async (what) => {
+    const d = await import('/src/synth/drawing.ts')
+    const p = await import('/src/synth/photo.ts')
+    const { toCanvas } = await import('/src/ui/canvas.ts')
+    let img
+    if (what === 'table') {
+      img = { w: 640, h: 480, data: new Uint8ClampedArray(640 * 480 * 4) }
+      for (let i = 0; i < 640 * 480; i++) {
+        const v = 90 + 60 * Math.sin((i % 640) / 9) * Math.cos(i / 640 / 11)
+        img.data.set([v, v * 0.7, v * 0.5, 255], i * 4)
+      }
+    } else {
+      let drawing = d.randomDrawing(3)
+      if (what === 'easy' || what === 'spikes' || what === 'no frame') {
+        const line = (role, pts, width = 13) => ({ color: d.CLASSIC[role], width, pts: pts.map(([x, y]) => ({ x, y })) })
+        const strokes = [line('black', [[10, 780], [1190, 780]]), line('blue', [[900, 730]], 50)]
+        strokes.push(what === 'no frame' ? line('red', [[140, 100], [140, 200]], 50) : line('red', [[140, 100], [140, 190]], 50))
+        if (what !== 'no frame') strokes.push(line('black', [[40, 40], [240, 40], [240, 250], [40, 250], [40, 40]], 9))
+        if (what === 'spikes') strokes.push(line('red', [[600, 750], [660, 750]], 40))
+        drawing = { w: 1200, h: 849, strokes, truth: [], frame: {} }
+      }
+      img = p.photograph(drawing, p.randomShot(4, p.YELLOW_LAMP))
+    }
+    return toCanvas(img).toDataURL('image/jpeg', 0.85).split(',')[1]
+  }, what)
+  return { name: `${what}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from(b64, 'base64') }
+}
+
+let failed = 0
+async function check(name, device, fn) {
+  const context = await browser.newContext(device)
+  const page = await context.newPage()
+  const problems = []
+  page.on('console', (m) => m.type() === 'error' && problems.push(m.text()))
+  page.on('pageerror', (e) => problems.push(String(e)))
+  page.on('request', (r) => /^(https?|wss?):/.test(r.url()) && !r.url().includes('127.0.0.1') && problems.push(`outside request: ${r.url()}`))
+  const must = (ok, what) => { if (!ok) throw new Error(what) }
+  const shot = (n) => page.screenshot({ path: `${out}${n}.png` })
+  try {
+    await page.goto(url)
+    await fn({ page, must, shot })
+    must(!problems.length, problems.join('\n'))
+    console.log('ok  ', name)
+  } catch (e) {
+    failed++
+    await shot(`FAILED-${name.replaceAll(' ', '-')}`)
+    console.log('FAIL', name, '\n    ', String(e.message).split('\n').slice(0, 6).join('\n     '), problems.join('\n     '))
+  }
+  await context.close()
+}
+
+const phone = devices['Pixel 7']
+const wide = devices['Pixel 7 landscape']
+const desk = { viewport: { width: 1280, height: 800 } }
+const noSideScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
+const fits = (page, sel) => page.locator(sel).evaluate((el) => {
+  const r = el.getBoundingClientRect()
+  return r.left >= -1 && r.top >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1
+})
+
+await Promise.all([
+  check('phone upright: photo to win', phone, async ({ page, must, shot }) => {
+    await page.waitForTimeout(2700)
+    await shot('phone-home')
+    must(await noSideScroll(page), 'home scrolls sideways')
+    const t = Date.now()
+    await page.setInputFiles('#snap', await makePhoto(page, 'easy'))
+    await page.waitForSelector('#review:not([hidden])')
+    console.log('     photo to review:', Date.now() - t, 'ms, including making the photo')
+    await page.getByText('Red is').waitFor({ timeout: 9000 }).catch(() => {})
+    await shot('phone-review')
+    must(await noSideScroll(page), 'review scrolls sideways')
+    await page.click('#go')
+    await page.waitForTimeout(1500)
+    await shot('phone-play')
+    for (const s of ['#left', '#right', '#jump', '.stage', '#leave']) must(await fits(page, s), `${s} is off the screen`)
+    const right = await page.locator('#right').boundingBox()
+    await page.mouse.move(right.x + 20, right.y + 20)
+    await page.mouse.down()
+    await page.waitForSelector('#won:not([hidden])', { timeout: 15000 })
+    await page.mouse.up()
+    must((await page.textContent('#won-tries')) === 'You won on your first try.', 'wrong number of tries')
+    await shot('phone-won')
+    await page.click('#replay')
+    must((await page.textContent('#score')) === 'Treasure 0 of 1', 'play again did not reset the treasure')
+  }),
+  check('phone sideways: lose, then see it counted', wide, async ({ page, must, shot }) => {
+    await page.setInputFiles('#pick', await makePhoto(page, 'spikes'))
+    await page.waitForSelector('#review:not([hidden])')
+    await shot('wide-review')
+    await page.click('#go')
+    await page.waitForTimeout(1200)
+    for (const s of ['#left', '#right', '#jump', '.stage', '#leave']) must(await fits(page, s), `${s} is off the screen`)
+    await page.keyboard.down('ArrowRight')
+    await page.waitForFunction(() => window.running.peek().status === 'lost')
+    await page.keyboard.up('ArrowRight')
+    await shot('wide-lost')
+    await page.waitForFunction(() => window.running.peek().status === 'play')
+    // Now jump over the monster.
+    await page.waitForTimeout(700)
+    await page.keyboard.down('ArrowRight')
+    await page.waitForFunction(() => window.running.peek().x > 470)
+    await page.keyboard.down('Space')
+    await page.waitForSelector('#won:not([hidden])', { timeout: 15000 })
+    must((await page.textContent('#won-tries')) === 'It took 2 tries.', await page.textContent('#won-tries'))
+  }),
+  check('desktop: random page, change a colour, play', desk, async ({ page, must, shot }) => {
+    await page.waitForTimeout(2700)
+    await shot('desk-home')
+    await page.setInputFiles('#pick', await makePhoto(page, 'random'))
+    await page.waitForSelector('#review:not([hidden])')
+    await page.click('#show .blue')
+    const before = await page.textContent('#caption')
+    must(/^Blue is \d treasures/.test(before), before)
+    await shot('desk-review')
+    // Tap a treasure and make it a monster.
+    const spot = await page.evaluate(async () => {
+      const { randomDrawing } = await import('/src/synth/drawing.ts')
+      return randomDrawing(3).truth.findLast((t) => t.role === 'blue')
+    })
+    const b = await page.locator('#review-art').boundingBox()
+    await page.mouse.click(b.x + (spot.x / 1200) * b.width, b.y + (spot.y / 849) * b.height)
+    await page.waitForSelector('#change:not([hidden])')
+    await shot('desk-change')
+    await page.click('#swatches .red')
+    await page.click('#show .blue')
+    must((await page.textContent('#caption')) !== before, 'the treasure count did not change')
+    await page.click('#go')
+    await page.waitForTimeout(1200)
+    await shot('desk-play')
+    await page.click('#leave')
+    must(await page.isVisible('#review'), 'Stop should go back to the review')
+  }),
+  check('no hero frame: drag a box around the hero', phone, async ({ page, must, shot }) => {
+    await page.setInputFiles('#pick', await makePhoto(page, 'no frame'))
+    await page.waitForSelector('#review:not([hidden])')
+    must(/Drag a box/.test(await page.textContent('#caption')), 'did not ask for the hero')
+    const b = await page.locator('#review-art').boundingBox()
+    await page.mouse.move(b.x + b.width * 0.06, b.y + b.height * 0.06)
+    await page.mouse.down()
+    await page.mouse.move(b.x + b.width * 0.2, b.y + b.height * 0.33, { steps: 5 })
+    await page.mouse.up()
+    must((await page.textContent('#caption')) === 'That’s the hero!', await page.textContent('#caption'))
+    await shot('phone-hero')
+  }),
+  check('no paper in the photo: ask for the corners', phone, async ({ page, must, shot }) => {
+    await page.setInputFiles('#pick', await makePhoto(page, 'table'))
+    await page.waitForSelector('#corners:not([hidden])')
+    await shot('phone-corners')
+    must((await page.locator('.dot').count()) === 4, 'expected four corner dots')
+    await page.click('#corners-ok')
+    await page.waitForSelector('#review:not([hidden])')
+  }),
+  check('a file that is not a picture', phone, async ({ page, must }) => {
+    await page.setInputFiles('#pick', { name: 'x.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('nope') })
+    await page.waitForSelector('#home-error:not([hidden])')
+    must(await page.isVisible('#home'), 'should be back on the first page')
+  }),
+  check('test log: read photos, judge, copy', desk, async ({ page, must, shot }) => {
+    const files = [await makePhoto(page, 'easy'), await makePhoto(page, 'random'), await makePhoto(page, 'table')]
+    await page.goto(`${url}#test-log`)
+    await page.reload()
+    await page.setInputFiles('#batch', files)
+    await page.waitForFunction(() => /3 playable/.test(document.querySelector('#tally').textContent), null, { timeout: 30000 })
+    await page.locator('select[aria-label^="Playable"]').first().selectOption('yes')
+    must((await page.textContent('#tally')).startsWith('1 of 3'), await page.textContent('#tally'))
+    await shot('log')
+    await page.getByRole('button', { name: 'Play' }).first().click()
+    await page.waitForSelector('#play:not([hidden])')
+    await page.click('#leave')
+    must((await page.locator('.row').count()) === 3, 'the log should still be there after playing')
+  }),
+  check('sample drawing starts from the first page', wide, async ({ page, must, shot }) => {
+    await page.click('#sample')
+    await page.waitForSelector('#play:not([hidden])')
+    await page.waitForTimeout(1600)
+    await shot('wide-sample')
+    must((await page.textContent('#score')) === 'Treasure 0 of 3', await page.textContent('#score'))
+  }),
+])
+await browser.close()
+await server.close()
+process.exit(failed ? 1 : 0)

@@ -35,12 +35,13 @@ const KINDS: [number, Kind][] = [[RED, 'monster'], [GREEN, 'spring'], [BLUE, 'tr
 
 /**
  * Turn a page of ink into a level. If the hero's frame is in some other corner,
- * the photo was taken sideways or upside down, so the page is turned first.
+ * the photo was taken sideways or upside down, so the page is turned first,
+ * unless someone has already turned it by hand (`turn: false`).
  * `heroBox` is a box someone drew around the hero by hand.
  */
-export function buildLevel(ink: InkPage, heroBox?: Rect): Level {
+export function buildLevel(ink: InkPage, { heroBox, turn = true }: { heroBox?: Rect; turn?: boolean } = {}): Level {
   let frame = heroBox ? null : findFrame(ink)
-  if (!heroBox && !frame) {
+  if (!heroBox && !frame && turn) {
     let turned = ink
     for (let k = 0; k < 3 && !frame; k++) {
       turned = turnInk(turned)

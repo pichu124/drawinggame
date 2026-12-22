@@ -92,6 +92,19 @@ describe('things children really do', () => {
     expect(level.hero!.box.w).toBeLessThan(120)
   })
 
+  test('a page turned by hand is not turned back', () => {
+    const ink = readInk(toImg(page([box('black', 940, 40, 210, 220), line('blue', [[1040, 100], [1040, 200]], 40)])))
+    expect(buildLevel(ink, { turn: false }).ink).toBe(ink)
+    expect(buildLevel(ink).w).toBe(ink.h)
+  })
+
+  test('a box drawn by hand around the hero is used when there is no frame', () => {
+    const ink = readInk(toImg(page([line('red', [[700, 300], [700, 420]], 40), line('black', [[10, 780], [1190, 780]])])))
+    const level = buildLevel(ink, { heroBox: { x: 640, y: 240, w: 120, h: 240 } })
+    expect(level.hero!.box.h).toBeGreaterThan(150)
+    expect(level.things).toEqual([])
+  })
+
   test('no frame means no hero, not a wrong hero', () => {
     const { level } = read(page([line('black', [[10, 780], [1190, 780]]), box('blue', 600, 600, 60, 60)]))
     expect(level.hero).toBeNull()

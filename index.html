@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Page Jumper</title>
+    <meta name="claude:search" content="A platform game made from a child's own drawing. Draw a hero, ground, monsters, springs and treasure on paper with four marker pens, take a photo, and play the page at once. Bright yellow desk, white paper, marker colours. Runs entirely on the device. Also known as a draw-your-own-level platformer." />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#ffc42e" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23ffc42e'/%3E%3Cpath d='M7 6h18v20H7z' fill='%23fff'/%3E%3Cpath d='M10 22h12' stroke='%231f1c26' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='14' r='4' fill='%23e0252f'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <main id="home" class="screen">
+      <div class="intro">
+        <h1>Page Jumper</h1>
+        <p class="lead">Draw a level on paper. Take a photo. Jump around inside your own drawing.</p>
+        <div class="actions">
+          <label class="btn big"><input type="file" id="snap" accept="image/*" capture="environment" />Take a photo</label>
+          <label class="btn plain"><input type="file" id="pick" accept="image/*" />Choose a picture</label>
+        </div>
+        <p id="home-error" class="error" role="alert" hidden></p>
+      </div>
+      <button id="sample" class="paper" aria-label="Play the sample drawing">
+        <canvas id="sample-art" width="1200" height="849"></canvas>
+        <span class="tag">Play this one</span>
+      </button>
+      <section class="how">
+        <div class="pens" id="legend"></div>
+        <ol>
+          <li>Draw a square in the top left corner. Put your hero inside it.</li>
+          <li>Draw the rest of the page with these four pens.</li>
+          <li>Lay the page flat and take a photo with all four corners showing.</li>
+        </ol>
+        <p class="small">Your drawing stays on this device. Nothing is sent or saved. <a href="#test-log">Test log for grown-ups</a></p>
+      </section>
+    </main>
+
+    <main id="work" class="screen center" hidden>
+      <div class="paper"><canvas id="work-art"></canvas></div>
+      <p class="lead" role="status">Reading your drawing…</p>
+    </main>
+
+    <main id="corners" class="screen center" hidden>
+      <h2 id="corners-title">Where is the paper?</h2>
+      <p>Drag the four dots to the corners of the page.</p>
+      <div id="corner-box" class="photo"><canvas id="corner-art"></canvas><svg id="corner-lines" aria-hidden="true"><polygon /></svg></div>
+      <div class="actions"><button id="corners-ok" class="btn">Use these corners</button><button class="btn plain" data-go="home">New photo</button></div>
+    </main>
+
+    <main id="review" class="screen" hidden>
+      <div class="review-page">
+        <div class="paper"><canvas id="review-art"></canvas></div>
+        <p id="caption" class="caption" role="status"></p>
+      </div>
+      <div class="review-side">
+        <button id="go" class="btn big">Play</button>
+        <div class="pens" id="show"></div>
+        <div id="change" class="change" hidden>
+          <p id="change-title"></p>
+          <div class="swatches" id="swatches"></div>
+        </div>
+        <div class="tools">
+          <button id="pick-hero" class="btn plain">Pick the hero</button>
+          <button id="turn" class="btn plain">Turn the page</button>
+          <button id="fix-corners" class="btn plain">Fix the corners</button>
+          <button class="btn plain" data-go="home">New photo</button>
+        </div>
+      </div>
+    </main>
+
+    <main id="play" class="screen" hidden>
+      <div class="hud">
+        <button id="leave" class="btn plain">Stop</button>
+        <button id="sound" class="btn plain" aria-pressed="true">Sound on</button>
+        <p id="score" role="status"></p>
+      </div>
+      <div class="stage paper">
+        <div id="stage"></div>
+        <div id="won" class="won" role="dialog" aria-labelledby="won-title" hidden>
+          <h2 id="won-title">You did it!</h2>
+          <p id="won-tries"></p>
+          <div class="actions"><button id="replay" class="btn">Play again</button><button id="another" class="btn plain">Draw another one</button></div>
+        </div>
+      </div>
+      <div class="pad move">
+        <button id="left" class="key" aria-label="Left"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8" /></svg></button>
+        <button id="right" class="key" aria-label="Right"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8" /></svg></button>
+      </div>
+      <div class="pad hop"><button id="jump" class="key" aria-label="Jump"><svg viewBox="0 0 24 24"><path d="M4 15 12 7l8 8" /></svg></button></div>
+    </main>
+
+    <main id="test-log" class="screen log" hidden>
+      <h2>Test log</h2>
+      <p>Add photos of real drawings. Each one is read exactly as in the game. Play it, then record what happened. The log lives on this page only, so copy it before you close the tab.</p>
+      <div class="actions">
+        <label class="btn"><input type="file" id="batch" accept="image/*" multiple />Add photos</label>
+        <button id="copy" class="btn plain">Copy as CSV</button>
+        <a class="btn plain" href="#">Back to the game</a>
+      </div>
+      <p id="tally" class="lead" role="status"></p>
+      <div id="rows"></div>
+      <textarea id="csv" aria-label="Log as CSV" readonly hidden></textarea>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
