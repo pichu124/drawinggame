@@ -1,4 +1,5 @@
 import type { Img, Pt, Quad } from './image'
+import { spread, spreadMask } from './morph'
 
 const SMALL = 360
 
@@ -25,7 +26,9 @@ export function findSheet(photo: Img): Quad | null {
   const hi = sorted[Math.floor(sorted.length * 0.98)]
   for (let k = 1; k < 9; k++) {
     const t = lo + ((hi - lo) * k) / 9
-    masks.push(Uint8Array.from(lum, (v) => (v > t ? 1 : 0)))
+    const m = new Uint8Array(w * h)
+    for (let i = 0; i < m.length; i++) if (lum[i] > t) m[i] = 1
+    masks.push(m)
   }
   const blobs = masks.map((m) => biggestBlob(m, w, h))
   for (const [sx, sy] of [[0.5, 0.5], [0.4, 0.4], [0.6, 0.6]])
@@ -91,52 +94,6 @@ function shrink(img: Img, w: number, h: number): Float32Array[] {
     }
   }
   return out
-}
-
-/** Grow the bright (or, with max = false, the dark) areas by r pixels. */
-function spread(src: Float32Array, w: number, h: number, r: number, max: boolean): Float32Array {
-  const sign = max ? 1 : -1
-  const a = src.map((v) => v * sign)
-  const b = new Float32Array(a.length)
-  for (let pass = 0; pass < r; pass++) {
-    for (let y = 0; y < h; y++)
-      for (let x = 0, i = y * w; x < w; x++, i++) {
-        let v = a[i]
-        if (x > 0 && a[i - 1] > v) v = a[i - 1]
-        if (x < w - 1 && a[i + 1] > v) v = a[i + 1]
-        b[i] = v
-      }
-    for (let i = 0; i < b.length; i++) {
-      let v = b[i]
-      if (i >= w && b[i - w] > v) v = b[i - w]
-      if (i + w < b.length && b[i + w] > v) v = b[i + w]
-      a[i] = v
-    }
-  }
-  if (!max) for (let i = 0; i < a.length; i++) a[i] = -a[i]
-  return a
-}
-
-/** Same for a yes/no mask: every pixel within r of a `value` pixel becomes `value`. */
-function spreadMask(src: Uint8Array, w: number, h: number, r: number, value: 0 | 1): Uint8Array {
-  const pass = (from: Uint8Array, lines: number, len: number, step: number, jump: number) => {
-    const to = from.slice()
-    for (let l = 0; l < lines; l++) {
-      const s = l * jump
-      let last = -Infinity
-      for (let k = 0; k < len; k++) {
-        if (from[s + k * step] === value) last = k
-        else if (k - last <= r) to[s + k * step] = value
-      }
-      last = Infinity
-      for (let k = len - 1; k >= 0; k--) {
-        if (from[s + k * step] === value) last = k
-        else if (last - k <= r) to[s + k * step] = value
-      }
-    }
-    return to
-  }
-  return pass(pass(src, h, w, 1, w), w, h, w, 1)
 }
 
 function flood(w: number, h: number, start: number[], ok: (from: number, to: number) => boolean): Uint8Array {
