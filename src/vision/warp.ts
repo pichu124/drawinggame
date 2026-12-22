@@ -30,7 +30,7 @@ export function quadAspect([tl, tr, br, bl]: Quad): number {
   const w = len(tl, tr) + len(bl, br)
   const h = len(tl, bl) + len(tr, br)
   const ratio = clamp(w / Math.max(h, 1), 0.5, 2)
-  for (const a4 of [Math.SQRT2, Math.SQRT1_2]) if (Math.abs(ratio / a4 - 1) < 0.13) return a4
+  for (const a4 of [Math.SQRT2, Math.SQRT1_2]) if (Math.abs(ratio / a4 - 1) < 0.18) return a4
   return ratio
 }
 

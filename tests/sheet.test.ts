@@ -68,6 +68,7 @@ describe('warpSheet', () => {
 
   test('snaps nearly-A4 shapes to A4', () => {
     expect(quadAspect([{ x: 0, y: 0 }, { x: 1350, y: 0 }, { x: 1350, y: 1000 }, { x: 0, y: 1000 }])).toBeCloseTo(Math.SQRT2, 2)
+    expect(quadAspect([{ x: 0, y: 0 }, { x: 1220, y: 0 }, { x: 1220, y: 1000 }, { x: 0, y: 1000 }])).toBeCloseTo(Math.SQRT2, 2)
     expect(quadAspect([{ x: 0, y: 0 }, { x: 1000, y: 0 }, { x: 1000, y: 1000 }, { x: 0, y: 1000 }])).toBeCloseTo(1, 2)
   })
 })

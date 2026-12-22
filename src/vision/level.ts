@@ -263,7 +263,8 @@ function findFrame({ w, h, label }: InkPage): Rect | null {
             (tight.down(x0 + 4, y0 + 4, y1 - 4) + tight.down(x1 - 4, y0 + 4, y1 - 4) +
               tight.across(y0 + 4, x0 + 4, x1 - 4) + tight.across(y1 - 4, x0 + 4, x1 - 4)) / 4
           if (ring > 0.45) continue
-          const score = mean + crisp * 0.5 - ring * 0.6 + ((wide + tall) / (2 * max)) * 0.5
+          // A stout hero can pass for a side of the frame, so the larger box wins.
+          const score = mean + crisp * 0.5 - ring * 0.4 + ((wide + tall) / (2 * max)) * 1.5
           if (score > best) {
             best = score
             found = { x: x0 * S, y: y0 * S, w: (wide + 1) * S, h: (tall + 1) * S }

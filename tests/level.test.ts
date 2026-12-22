@@ -85,6 +85,13 @@ describe('things children really do', () => {
     expect(solidAt(level, 600, 779)).toBe(true)
   })
 
+  test('a stout robot is not mistaken for a side of the frame', () => {
+    const { level } = read(page([box('black', 40, 40, 200, 210, 9), box('black', 95, 70, 90, 150, 14)]))
+    expect(level.frame!.w).toBeGreaterThan(185)
+    expect(level.hero!.box.w).toBeGreaterThan(95)
+    expect(level.hero!.box.w).toBeLessThan(120)
+  })
+
   test('no frame means no hero, not a wrong hero', () => {
     const { level } = read(page([line('black', [[10, 780], [1190, 780]]), box('blue', 600, 600, 60, 60)]))
     expect(level.hero).toBeNull()
