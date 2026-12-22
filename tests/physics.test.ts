@@ -97,8 +97,30 @@ describe('the drawn ground', () => {
     expect(run(w, s, right, 4).map((e) => e.type)).toContain('lost')
     expect(s.status).toBe('lost')
   })
+  test('jumping at a thick block lands on it or beside it, never inside it', () => {
+    const block = Array.from({ length: 27 }, (_, i) => line('black', [[508, 526 + i * 10], [1190, 526 + i * 10]], 14))
+    const w = makeWorld(load(GROUND, ...block))
+    let landed = 0
+    for (let from = 300; from < 470; from += 5)
+      for (const hold of [0.1, 0.2, 0.5]) {
+        const s = land(w)
+        while (s.x < from) step(w, s, right)
+        run(w, s, { ...right, jump: true }, hold)
+        run(w, s, right, 1.5)
+        expect(s.status, `jump from ${from}, held ${hold}`).toBe('play')
+        if (s.y < 540) landed++
+        else expect(s.x).toBeLessThan(505)
+      }
+    expect(landed).toBeGreaterThan(10)
+  })
+  test('nobody is left stuck under ground drawn half way up the page', () => {
+    const w = makeWorld(load(line('black', [[8, 560], [500, 560]]), line('black', [[760, 560], [1192, 560]])))
+    const s = land(w)
+    expect(Math.abs(s.y - 554)).toBeLessThan(9)
+    expect(run(w, s, right, 4).map((e) => e.type)).toContain('lost')
+  })
   test('with no ground drawn, the bottom of the paper is the floor', () => {
-    const w = makeWorld(load(line('black', [[500, 560], [760, 560]])))
+    const w = makeWorld(load(line('black', [[500, 660], [760, 660]])))
     const s = land(w)
     expect(s.grounded).toBe(true)
     run(w, s, right, 4)

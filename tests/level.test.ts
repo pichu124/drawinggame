@@ -105,6 +105,44 @@ describe('things children really do', () => {
     expect(level.things).toEqual([])
   })
 
+  for (const kind of ['blue', 'red', 'green'] as const)
+    test(`a small platform under something ${kind} stays a platform`, () => {
+      const { level } = read(page([box(kind, 600, 500, 75, 60, 10), line('black', [[582, 576], [692, 576]], 13)]))
+      expect(level.things).toHaveLength(1)
+      expect(level.things[0].box.w).toBeLessThan(100)
+      expect(solidAt(level, 640, 576)).toBe(true)
+    })
+
+  test('a tilted coloured frame leaves nothing behind', () => {
+    const c = Math.cos(0.14)
+    const n = Math.sin(0.14)
+    const at = (x: number, y: number) => [165 + x * c - y * n, 175 + x * n + y * c]
+    const frame = line('blue', [at(-110, -110), at(110, -110), at(110, 110), at(-110, 110), at(-110, -110)], 11)
+    const { level } = read(page([frame, line('black', [[165, 130], [165, 220]], 30), line('black', [[10, 780], [1190, 780]])]))
+    expect(level.hero).not.toBeNull()
+    expect(level.things).toEqual([])
+  })
+
+  test('a hero with a tall hat keeps the hat', () => {
+    const { level } = read(page([box('black', 60, 90, 200, 200, 9), line('red', [[160, 40], [160, 240]], 30)]))
+    expect(level.things).toEqual([])
+    expect(level.hero!.box.h).toBeGreaterThan(200)
+  })
+
+  test('something drawn just beside the frame is not swallowed by it', () => {
+    const { level } = read(page([box('black', 40, 40, 200, 210, 9), line('black', [[140, 80], [140, 200]], 30), box('blue', 275, 120, 50, 50, 9)]))
+    expect(level.things.map((t) => t.kind)).toEqual(['treasure'])
+  })
+
+  test('picking the hero by hand also frees it from a frame of any size', () => {
+    const ink = readInk(toImg(page([box('black', 40, 40, 330, 560, 11), line('red', [[200, 250], [200, 400]], 40), line('black', [[10, 780], [1190, 780]])])))
+    const level = buildLevel(ink, { heroBox: { x: 150, y: 200, w: 100, h: 260 } })
+    expect(level.hero!.box.w).toBeLessThan(60)
+    expect(solidAt(level, 370, 300)).toBe(false)
+    expect(solidAt(level, 200, 600)).toBe(false)
+    expect(solidAt(level, 600, 780)).toBe(true)
+  })
+
   test('no frame means no hero, not a wrong hero', () => {
     const { level } = read(page([line('black', [[10, 780], [1190, 780]]), box('blue', 600, 600, 60, 60)]))
     expect(level.hero).toBeNull()
@@ -157,6 +195,13 @@ describe('recolor', () => {
     expect(buildLevel(ink).things.map((t) => t.kind).sort()).toEqual(['monster', 'spring'])
     expect(recolor(ink, 205, 630, NONE)).toBe(GREEN)
     expect(buildLevel(ink).things.map((t) => t.kind)).toEqual(['monster'])
+  })
+
+  test('rubbing a shape out also takes it off the page', () => {
+    const ink = readInk(toImg(page([box('black', 600, 600, 60, 60)])))
+    recolor(ink, 600, 630, NONE)
+    const i = (630 * ink.w + 600) * 4
+    expect([...ink.clean.data.slice(i, i + 3)]).toEqual([255, 255, 255])
   })
 
   test('tapping empty paper does nothing', () => {

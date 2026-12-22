@@ -85,7 +85,12 @@ export function recolor(ink: InkPage, x: number, y: number, to: Ink): Ink {
   const same = where(label, from)
   const { ids } = blobs(from === BLACK ? same : spreadMask(same, w, h, NEAR, 1), w, h)
   const id = ids[at]
-  for (let i = 0; i < label.length; i++) if (same[i] && ids[i] === id) label[i] = to
+  const shape = new Uint8Array(w * h)
+  for (let i = 0; i < label.length; i++) if (same[i] && ids[i] === id) (label[i] = to), (shape[i] = 1)
+  if (to === NONE) {
+    const wide = spreadMask(shape, w, h, 4, 1)
+    for (let i = 0; i < wide.length; i++) if (wide[i] && !label[i]) ink.clean.data.fill(255, i * 4, i * 4 + 4)
+  }
   return from
 }
 

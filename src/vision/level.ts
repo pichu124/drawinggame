@@ -1,6 +1,6 @@
 import { BLACK, BLUE, GREEN, NONE, RED, clamp, makeImg, type Img, type Rect } from './image'
 import { NEAR, turnInk, type InkPage } from './ink'
-import { blobs, filled, spreadMask, where } from './morph'
+import { blobs, filled, spreadMask, where, type Blob } from './morph'
 
 export type Kind = 'monster' | 'spring' | 'treasure'
 
@@ -31,6 +31,8 @@ export interface Level {
 }
 
 export const CELL = 6
+/** How far a hat, a foot or a crooked frame may stick out of the frame's box. */
+const POKE = 60
 const KINDS: [number, Kind][] = [[RED, 'monster'], [GREEN, 'spring'], [BLUE, 'treasure']]
 
 /**
@@ -40,7 +42,7 @@ const KINDS: [number, Kind][] = [[RED, 'monster'], [GREEN, 'spring'], [BLUE, 'tr
  * `heroBox` is a box someone drew around the hero by hand.
  */
 export function buildLevel(ink: InkPage, { heroBox, turn = true }: { heroBox?: Rect; turn?: boolean } = {}): Level {
-  let frame = heroBox ? null : findFrame(ink)
+  let frame = findFrame(ink)
   if (!heroBox && !frame && turn) {
     let turned = ink
     for (let k = 0; k < 3 && !frame; k++) {
@@ -52,18 +54,33 @@ export function buildLevel(ink: InkPage, { heroBox, turn = true }: { heroBox?: R
   const { w, h, label } = ink
   const left = label.slice() // ink not yet spoken for
 
+  const inked = new Uint8Array(w * h)
+  for (let i = 0; i < inked.length; i++) if (label[i]) inked[i] = 1
+  const shapes = blobs(inked, w, h)
   let hero: Cutout | null = null
   if (heroBox) {
+    // Any drawn frame around the picked hero must not become walls.
+    const cx = heroBox.x + heroBox.w / 2
+    const cy = heroBox.y + heroBox.h / 2
+    if (!frame || !holds(frame, cx, cy)) frame = shapeAround(shapes.list, heroBox, w * h)
     const own = new Uint8Array(w * h)
-    each(heroBox, w, h, (i) => {
-      if (label[i]) own[i] = 1
-      left[i] = NONE
+    const inFrame = frame && heroInk(ink, frame, shapes)
+    let any = false
+    if (inFrame) each(heroBox, w, h, (i) => {
+      if (inFrame[i]) own[i] = 1, any = true
     })
+    if (!any) each(heroBox, w, h, (i) => (own[i] = label[i] ? 1 : 0))
     hero = cutout(ink, own, heroBox)
+    each(heroBox, w, h, (i) => (left[i] = NONE))
   } else if (frame) {
-    const own = heroInk(ink, frame)
-    hero = cutout(ink, own, grow(frame, 16))
+    hero = cutout(ink, heroInk(ink, frame, shapes), grow(frame, POKE))
+  }
+  if (frame) {
     each(grow(frame, 14), w, h, (i) => (left[i] = NONE))
+    const own = ownShapes(shapes.list, frame)
+    each(grow(frame, POKE), w, h, (i) => {
+      if (own.has(shapes.ids[i])) left[i] = NONE
+    })
   }
 
   const blackMask = where(left, BLACK)
@@ -83,12 +100,20 @@ export function buildLevel(ink: InkPage, { heroBox, turn = true }: { heroBox?: R
         if (mask[i] && near.ids[i] === b.id) own[i] = 1
       })
       // Black outlines and black eyes are part of the thing, not ground.
+      // A line it merely stands on stays ground.
       const reachX = (b.x1 - b.x0) * 0.25 + 6
       const reachY = (b.y1 - b.y0) * 0.25 + 6
+      const x0 = b.x0 + NEAR
+      const x1 = b.x1 - NEAR
+      const y0 = b.y0 + NEAR
+      const y1 = b.y1 - NEAR
       for (const k of black.list) {
         if (taken.has(k.id)) continue
-        if (k.x0 < b.x0 - reachX || k.x1 > b.x1 + reachX || k.y0 < b.y0 - reachY || k.y1 > b.y1 + reachY) continue
-        if (k.x1 < b.x0 || k.x0 > b.x1 || k.y1 < b.y0 || k.y0 > b.y1) continue
+        const inside = k.x0 >= x0 - 3 && k.x1 <= x1 + 3 && k.y0 >= y0 - 3 && k.y1 <= y1 + 3
+        const around =
+          k.x0 <= x0 + 4 && k.x1 >= x1 - 4 && k.y0 <= y0 + 4 && k.y1 >= y1 - 4 &&
+          k.x0 >= b.x0 - reachX && k.x1 <= b.x1 + reachX && k.y0 >= b.y0 - reachY && k.y1 <= b.y1 + reachY
+        if (!inside && !around) continue
         taken.add(k.id)
         each({ x: k.x0, y: k.y0, w: k.x1 - k.x0 + 1, h: k.y1 - k.y0 + 1 }, w, h, (i) => {
           if (black.ids[i] === k.id) own[i] = 1
@@ -129,6 +154,31 @@ export function background(level: Level): Img {
       for (let c = 0; c < 3; c++) out.data[i * 4 + c] = 255 - (255 - out.data[i * 4 + c]) * 0.25
     })
   return out
+}
+
+const holds = (r: Rect, x: number, y: number) => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h
+
+/** Shapes that start inside the frame's box and end not far outside it. */
+function ownShapes(list: Blob[], frame: Rect): Set<number> {
+  const far = grow(frame, POKE)
+  const own = new Set<number>()
+  for (const b of list) {
+    if (b.x0 < far.x || b.y0 < far.y || b.x1 >= far.x + far.w || b.y1 >= far.y + far.h) continue
+    if (b.x1 < frame.x + 4 || b.y1 < frame.y + 4 || b.x0 >= frame.x + frame.w - 4 || b.y0 >= frame.y + frame.h - 4) continue
+    own.add(b.id)
+  }
+  return own
+}
+
+/** The smallest drawn shape that goes all the way round a box, if it is not half the page. */
+function shapeAround(list: Blob[], r: Rect, pageArea: number): Rect | null {
+  let best: Rect | null = null
+  for (const b of list) {
+    const box = { x: b.x0, y: b.y0, w: b.x1 - b.x0 + 1, h: b.y1 - b.y0 + 1 }
+    if (box.x > r.x || box.y > r.y || b.x1 < r.x + r.w || b.y1 < r.y + r.h) continue
+    if (box.w * box.h < pageArea * 0.5 && (!best || box.w * box.h < best.w * best.h)) best = box
+  }
+  return best
 }
 
 const cellAt = (l: Level, i: number) => Math.floor(Math.floor(i / l.w) / CELL) * l.cols + Math.floor((i % l.w) / CELL)
@@ -277,11 +327,13 @@ function findFrame({ w, h, label }: InkPage): Rect | null {
 }
 
 /** The ink inside the frame that is the hero, not the frame itself. */
-function heroInk({ w, h, label }: InkPage, frame: Rect): Uint8Array {
-  const area = grow(frame, 16)
+function heroInk({ w, h, label }: InkPage, frame: Rect, shapes: { ids: Int32Array; list: Blob[] }): Uint8Array {
+  const area = grow(frame, POKE)
+  const close = grow(frame, 16)
+  const mine = ownShapes(shapes.list, frame)
   const near = new Uint8Array(w * h)
   each(area, w, h, (i) => {
-    if (label[i]) near[i] = 1
+    if (label[i] && (mine.has(shapes.ids[i]) || holds(close, i % w, Math.floor(i / w)))) near[i] = 1
   })
   const BAND = 20
   const inBand = (i: number) => {
@@ -294,6 +346,12 @@ function heroInk({ w, h, label }: InkPage, frame: Rect): Uint8Array {
   each(area, w, h, (i) => {
     if (ids[i] && inBand(i)) band[ids[i]]++
   })
+  // Whichever colour fills most of the band is the frame's.
+  const tally = [0, 0, 0, 0, 0]
+  each(close, w, h, (i) => {
+    if (label[i] && inBand(i)) tally[label[i]]++
+  })
+  const frameColor = tally.indexOf(Math.max(...tally))
   const own = new Uint8Array(w * h)
   each(area, w, h, (i) => {
     const b = list[ids[i] - 1]
@@ -301,7 +359,8 @@ function heroInk({ w, h, label }: InkPage, frame: Rect): Uint8Array {
     const share = band[b.id] / b.area
     if (share > 0.85) return
     const spans = b.x1 - b.x0 > frame.w * 0.9 || b.y1 - b.y0 > frame.h * 0.9
-    if (share > 0.2 && spans && inBand(i)) return // the hero touches the frame: cut there
+    // The hero touches the frame: cut there, unless the hero is another colour.
+    if (share > 0.2 && spans && inBand(i) && label[i] === frameColor) return
     own[i] = 1
   })
   return own

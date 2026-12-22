@@ -14,7 +14,8 @@ export interface Report {
 }
 
 export interface Running {
-  restart(): void
+  /** From the top. `counted` adds to the number of tries instead of starting at one. */
+  restart(counted?: boolean): void
   stop(): void
   /** For tests: where the hero is now. */
   peek(): { x: number; y: number; status: string }
@@ -35,7 +36,7 @@ export function playLevel(parent: HTMLElement, level: Level, input: Input, onRep
     input: { keyboard: false, mouse: false, touch: false, gamepad: false },
     scene,
   })
-  return { restart: () => scene.again(), stop: () => game.destroy(true), peek: () => scene.peek() }
+  return { restart: (counted) => scene.again(counted ? scene.tries + 1 : 1), stop: () => game.destroy(true), peek: () => scene.peek() }
 }
 
 class PageScene extends Scene {
@@ -47,7 +48,7 @@ class PageScene extends Scene {
   private clock = 0
   private stride = 0
   private squash = 0
-  private tries = 1
+  tries = 1
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 
   constructor(

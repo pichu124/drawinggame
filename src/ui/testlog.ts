@@ -112,8 +112,13 @@ export function setUpLog(play: (level: Level) => void) {
       b.textContent = 'Play'
       // Read the photo again rather than keep twenty full pages in memory.
       b.onclick = async () => {
-        const again = scan(await loadPhoto(file))
-        if (again) play(again.level)
+        b.disabled = true
+        try {
+          const again = scan(await loadPhoto(file))
+          if (again) play(again.level)
+        } finally {
+          b.disabled = false
+        }
       }
       fields.append(b)
     }

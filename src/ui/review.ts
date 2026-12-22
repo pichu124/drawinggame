@@ -36,6 +36,7 @@ export class Review {
     $('turn').onclick = () => {
       this.heroBox = undefined
       this.rebuild(turnInk(this.level.ink))
+      this.pick(!this.level.hero)
     }
     $('pick-hero').onclick = () => this.pick(!this.picking)
 
@@ -91,6 +92,12 @@ export class Review {
     this.timers.push(window.setTimeout(() => this.rest(), 1100 + PENS.length * 1500))
   }
 
+  /** Back from playing: keep every correction that was made. */
+  resume() {
+    this.closeChange()
+    this.rest()
+  }
+
   /** Stop the colour tour. */
   quiet() {
     this.timers.forEach(clearTimeout)
@@ -134,6 +141,7 @@ export class Review {
     this.light(pen.ink)
     $('change-title').textContent = `This is ${pen.name.toLowerCase()}. Change it to:`
     $('change').hidden = false
+    $('change').scrollIntoView({ block: 'nearest' })
   }
 
   private closeChange() {

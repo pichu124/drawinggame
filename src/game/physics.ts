@@ -8,6 +8,8 @@ const RUN = 300
 const ACCEL = 2600
 const GRAVITY = 2700
 const JUMP = 1170
+/** A little less than the highest jump. */
+const JUMP_REACH = 225
 const SPRING = 1620
 const FALL_MAX = 1300
 const COYOTE = 0.1
@@ -90,7 +92,7 @@ export function makeWorld(level: Level): World {
     half: Math.min(24, Math.max(12, hero.w * 0.3)),
     tall: Math.max(46, hero.h * 0.92),
     spawn: { x: 0, y: 0 },
-    floor: !hasGround(level),
+    floor: paperIsFloor(level),
   }
   world.spawn = findSpawn(world, level.frame ?? level.hero?.box ?? { x: w * 0.04, y: 0, w: w * 0.1, h: h * 0.14 })
   return world
@@ -192,12 +194,28 @@ function moveAcross(world: World, s: State, dx: number) {
   const x = Math.min(world.w - half, Math.max(half, s.x + dx))
   const col = Math.floor((x + Math.sign(dx) * half) / cell)
   const top = Math.floor((s.y - world.tall) / cell)
-  const bottom = Math.floor((s.y - STEP_UP - 1) / cell)
-  for (let row = top; row <= bottom; row++)
+  const knee = Math.floor((s.y - STEP_UP - 1) / cell)
+  for (let row = top; row <= knee; row++)
     if (isSet(world, world.wall, col, row)) {
       s.vx = 0
       return
     }
+  if (!s.grounded) {
+    // In the air the feet can catch the lip of a block: step onto it, or wait beside it.
+    const feet = Math.floor((s.y - 1) / cell)
+    for (let row = knee + 1; row <= feet; row++) {
+      if (!isSet(world, world.wall, col, row)) continue
+      if (s.vy < 0) return
+      const over = Math.min(world.w - half, Math.max(half, x + Math.sign(dx) * (half * 0.4 + cell)))
+      const lip = surface(world, over, s.y - STEP_UP - cell, s.y)
+      if (lip === null) return
+      s.x = over
+      s.y = lip
+      s.vy = 0
+      s.grounded = true
+      return
+    }
+  }
   if (x !== s.x + dx) s.vx = 0
   s.x = x
 }
@@ -238,16 +256,24 @@ function touches(world: World, s: State, t: Body, widen: number, low: number, hi
   return n
 }
 
-/** Did the child draw ground along the bottom? If so, falling through a gap counts. */
-function hasGround({ solid, cols, rows }: Level): boolean {
-  let n = 0
+/**
+ * Does the bottom of the paper hold the hero up? Yes when no ground is drawn
+ * along the bottom, unless everything drawn is too high to jump back up to.
+ */
+function paperIsFloor({ solid, cols, rows, cell }: Level): boolean {
+  let ground = 0
+  const lowest: number[] = []
   for (let x = 0; x < cols; x++)
-    for (let y = Math.floor(rows * 0.7); y < rows; y++)
+    for (let y = rows - 1; y >= 0; y--)
       if (solid[y * cols + x]) {
-        n++
+        if (y >= rows * 0.7) ground++
+        lowest.push(y)
         break
       }
-  return n > cols * 0.3
+  if (ground > cols * 0.3) return false
+  if (lowest.length < 8) return true
+  lowest.sort((a, b) => b - a)
+  return (rows - lowest[7]) * cell < JUMP_REACH
 }
 
 /** Below the frame if that is safe, otherwise the nearest safe place to the side. */

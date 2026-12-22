@@ -24,9 +24,11 @@ const review = new Review()
 let photo: { img: Img; quad: Quad | null } | null = null
 let running: Running | null = null
 let backTo: ScreenName = 'home'
+let cheer = 0
 
 function go(name: ScreenName) {
   review.quiet()
+  clearTimeout(cheer)
   if (name !== 'play') {
     running?.stop()
     running = null
@@ -116,6 +118,7 @@ function letGo() {
 
 function start(level: Level, back: ScreenName) {
   wakeSound()
+  running?.stop()
   backTo = back
   go('play')
   photo = null // the drawing is all we need from here on
@@ -125,8 +128,8 @@ function start(level: Level, back: ScreenName) {
     $('score').textContent = r.total ? `Treasure ${r.collected} of ${r.total}` : 'No treasure on this page'
     if (!r.won) return
     $('won-tries').textContent = r.tries === 1 ? 'You won on your first try.' : `It took ${r.tries} tries.`
-    setTimeout(() => {
-      if (!running) return
+    clearTimeout(cheer) // the last treasure reports twice: collected, then won
+    cheer = window.setTimeout(() => {
       $('won').hidden = false
       $('replay').focus()
     }, 700)
@@ -134,16 +137,26 @@ function start(level: Level, back: ScreenName) {
   if (import.meta.env.DEV) Object.assign(window, { running })
 }
 
-for (const key of Object.keys(held) as Key[]) {
-  const b = $(key)
-  b.onpointerdown = (e) => {
-    e.preventDefault()
-    b.setPointerCapture(e.pointerId)
-    press(key, e.pointerId, true)
+/** Touch buttons. A thumb may slide from one button of a group to the next without lifting. */
+function touchPad(box: HTMLElement, keyAt: (x: number) => Key) {
+  const aim = (e: PointerEvent, on: boolean) => {
+    const now = on ? keyAt(e.clientX) : null
+    for (const k of Object.keys(held) as Key[]) if (k === now || held[k].has(e.pointerId)) press(k, e.pointerId, k === now)
   }
-  b.onpointerup = b.onpointercancel = b.onlostpointercapture = (e) => press(key, e.pointerId, false)
-  b.oncontextmenu = (e) => e.preventDefault()
+  box.onpointerdown = (e) => {
+    if (!(e.target as Element).closest('.key')) return
+    e.preventDefault()
+    box.setPointerCapture(e.pointerId)
+    aim(e, true)
+  }
+  box.onpointermove = (e) => {
+    if (box.hasPointerCapture(e.pointerId)) aim(e, true)
+  }
+  box.onpointerup = box.onpointercancel = box.onlostpointercapture = (e) => aim(e, false)
+  box.oncontextmenu = (e) => e.preventDefault()
 }
+touchPad($('move'), (x) => (x < ($('left').getBoundingClientRect().right + $('right').getBoundingClientRect().left) / 2 ? 'left' : 'right'))
+touchPad($('jump').parentElement!, () => 'jump')
 const KEYS: Record<string, Key> = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'jump', KeyW: 'jump', Space: 'jump',
 }
@@ -163,12 +176,17 @@ $('leave').onclick = () => {
   go(backTo)
   if (backTo === 'review') {
     $('fix-corners').hidden = true
-    review.open(review.level)
+    review.resume()
   }
 }
 $('replay').onclick = () => {
   $('won').hidden = true
   running?.restart()
+}
+$('again').onclick = () => {
+  if (!$('won').hidden) return
+  clearTimeout(cheer)
+  running?.restart(true)
 }
 $('another').onclick = () => go(backTo === 'test-log' ? 'test-log' : 'home')
 $('sound').onclick = () => {

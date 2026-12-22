@@ -46,7 +46,7 @@ export function findSheet(photo: Img): Quad | null {
     const quad = fitQuad(solid, w, h)
     if (!quad) continue
     const iou = overlap(solid, w, h, quad)
-    if (iou < 0.9 || roughness(lum, solid, w, h) > 9) continue
+    if (iou < 0.9 || roughness(lum, solid, w, h) > 8) continue
     const score = iou * iou * (0.4 + 0.6 * edgeContrast(flat, lum, w, h, quad))
     if (score > bestScore) {
       bestScore = score
@@ -54,6 +54,7 @@ export function findSheet(photo: Img): Quad | null {
     }
   }
   if (!best) return null
+  best = reachPastInk(best, flat, w, h)
   return upright(best.map((p) => ({ x: (p.x * photo.w) / w, y: (p.y * photo.h) / h })))
 }
 
@@ -295,18 +296,68 @@ function overlap(mask: Uint8Array, w: number, h: number, quad: Pt[]): number {
   return both / Math.max(1, any)
 }
 
-/** Paper is smooth once the pen strokes are gone; a patterned cloth or a busy room is not. */
+/**
+ * Paper is smooth once the pen strokes are gone; a patterned cloth or a busy
+ * room is not. The middle value is used, so big coloured-in shapes do not count.
+ */
 function roughness(lum: Float32Array, solid: Uint8Array, w: number, h: number): number {
-  let sum = 0
-  let n = 0
-  for (let y = 4; y < h - 4; y += 2)
-    for (let x = 4; x < w - 4; x += 2) {
+  const steps: number[] = []
+  for (let y = 4; y < h - 4; y += 3)
+    for (let x = 4; x < w - 4; x += 3) {
       const i = y * w + x
       if (!solid[i - 4 * w - 4] || !solid[i + 4 * w + 4] || !solid[i + 4 * w - 4] || !solid[i - 4 * w + 4]) continue
-      sum += Math.abs(lum[i + 4] - lum[i - 4]) + Math.abs(lum[i + 4 * w] - lum[i - 4 * w])
-      n++
+      steps.push(Math.abs(lum[i + 4] - lum[i - 4]) + Math.abs(lum[i + 4 * w] - lum[i - 4 * w]))
     }
-  return n ? sum / n : Infinity
+  return steps.length ? steps.sort((a, b) => a - b)[steps.length >> 1] : Infinity
+}
+
+/**
+ * A coloured-in band right across the page looks like the end of the paper. Walk
+ * on along the two neighbouring sides: while there is still an edge on both of
+ * them, there is still paper.
+ */
+function reachPastInk(quad: Pt[], ch: Float32Array[], w: number, h: number): Pt[] {
+  const out = quad.map((p) => ({ ...p }))
+  const cx = quad.reduce((s, p) => s + p.x, 0) / 4
+  const cy = quad.reduce((s, p) => s + p.y, 0) / 4
+  /** How far the side from `a` to `b` carries on past `b`. */
+  const reach = (a: Pt, b: Pt) => {
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1
+    const dx = (b.x - a.x) / len
+    const dy = (b.y - a.y) / len
+    let nx = -dy
+    let ny = dx
+    if (nx * (cx - b.x) + ny * (cy - b.y) < 0) (nx = -nx), (ny = -ny)
+    let last = 0
+    let miss = 0
+    for (let d = 1; d < len * 0.5; d++) {
+      const x = b.x + dx * d
+      const y = b.y + dy * d
+      let step = 0
+      // The line is a guess this far out, so look a little to either side of it.
+      for (const off of [-2, 0, 2]) {
+        const ix = Math.floor(x + nx * (off + 4))
+        const iy = Math.floor(y + ny * (off + 4))
+        const ox = Math.floor(x + nx * (off - 4))
+        const oy = Math.floor(y + ny * (off - 4))
+        if (Math.min(ix, iy, ox, oy) < 0 || Math.max(ix, ox) >= w || Math.max(iy, oy) >= h) continue
+        for (const c of ch) step = Math.max(step, Math.abs(c[iy * w + ix] - c[oy * w + ox]))
+      }
+      if (step > 16) (last = d), (miss = 0)
+      else if (++miss > 4) break
+    }
+    return { d: last, x: b.x + dx * last, y: b.y + dy * last }
+  }
+  for (let i = 0; i < 4; i++) {
+    const b = quad[i]
+    const c = quad[(i + 1) % 4]
+    const p = reach(quad[(i + 3) % 4], b)
+    const q = reach(quad[(i + 2) % 4], c)
+    if (Math.min(p.d, q.d) < 5 || Math.abs(p.d - q.d) > 6 + Math.max(p.d, q.d) * 0.25) continue
+    out[i] = { x: p.x, y: p.y }
+    out[(i + 1) % 4] = { x: q.x, y: q.y }
+  }
+  return out
 }
 
 /** 0 to 1: how clearly the paper stands out from what is just past each side. */

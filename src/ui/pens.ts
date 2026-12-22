@@ -15,7 +15,7 @@ const many = (n: number, one: string, more: string) => (n === 1 ? `1 ${one}` : `
 export const PENS: Pen[] = [
   {
     ink: BLACK, name: 'Black', css: 'black', short: 'Ground to stand on',
-    found: (n) => (n ? 'Black is ground. Stand on it.' : 'No black ground on this page.'),
+    found: (n) => (n ? 'Black is ground. Stand on it.' : 'No black ground here. If it got cut off, fix the corners.'),
     art: '<path d="M2 20q5-3 10-1t12-1M5 10h9"/>',
   },
   {

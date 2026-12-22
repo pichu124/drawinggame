@@ -52,12 +52,12 @@
         <p id="caption" class="caption" role="status"></p>
       </div>
       <div class="review-side">
-        <button id="go" class="btn big">Play</button>
-        <div class="pens" id="show"></div>
         <div id="change" class="change" hidden>
           <p id="change-title"></p>
           <div class="swatches" id="swatches"></div>
         </div>
+        <button id="go" class="btn big">Play</button>
+        <div class="pens" id="show"></div>
         <div class="tools">
           <button id="pick-hero" class="btn plain">Pick the hero</button>
           <button id="turn" class="btn plain">Turn the page</button>
@@ -70,6 +70,7 @@
     <main id="play" class="screen" hidden>
       <div class="hud">
         <button id="leave" class="btn plain">Stop</button>
+        <button id="again" class="btn plain">Start again</button>
         <button id="sound" class="btn plain" aria-pressed="true">Sound on</button>
         <p id="score" role="status"></p>
       </div>
@@ -81,7 +82,7 @@
           <div class="actions"><button id="replay" class="btn">Play again</button><button id="another" class="btn plain">Draw another one</button></div>
         </div>
       </div>
-      <div class="pad move">
+      <div class="pad move" id="move">
         <button id="left" class="key" aria-label="Left"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8" /></svg></button>
         <button id="right" class="key" aria-label="Right"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8" /></svg></button>
       </div>
