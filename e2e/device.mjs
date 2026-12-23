@@ -76,13 +76,18 @@ export async function place(sel) {
 export const tap = async (sel) => { const p = await place(sel); sh(`input tap ${p.x} ${p.y}`) }
 
 export let bad = 0
+export const said = []
+const tell = (line) => {
+  said.push(line)
+  console.log(line)
+}
 export async function check(name, fn) {
   try {
     const say = await fn()
-    console.log(`::notice title=ok::${name}${say ? ` - ${say}` : ''}`)
+    tell(`::notice title=ok::${name}${say ? ` - ${say}` : ''}`)
   } catch (e) {
     bad++
-    console.log(`::error title=FAIL::${name} - ${e.message.replace(/\n/g, ' ')}`)
+    tell(`::error title=FAIL::${name} - ${e.message.replace(/\n/g, ' ')}`)
     try { shot(`fail-${bad}`) } catch { /* nothing to see */ }
   }
 }

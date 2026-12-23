@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { APP, adb, bad, check, focus, here, must, out, page, pickPhoto, screen, sh, shot, tap, until, wait } from './device.mjs'
+import { APP, adb, bad, check, focus, here, must, out, page, pickPhoto, said, screen, sh, shot, tap, until, wait } from './device.mjs'
 
 const apk = (n) => `${here}out/update/${n}.apk`
 let newest = 4
@@ -95,5 +95,6 @@ await check('then it renews itself, with nobody asked', async () => {
   shot('u3-after')
 })
 
+writeFileSync(`${out}update.txt`, said.join('\n') + '\n')
 writeFileSync(`${out}log-update.txt`, adb('logcat', '-d'))
 process.exit(bad ? 1 : 0)
