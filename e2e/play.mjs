@@ -51,7 +51,7 @@ async function makePhoto(page, what) {
 const only = process.argv[2] ?? ''
 let failed = 0
 // More at once than this and the games run in slow motion, so timings mean nothing.
-let free = 4
+let free = 3
 const waiting = []
 async function check(name, device, fn) {
   if (!name.includes(only)) return
