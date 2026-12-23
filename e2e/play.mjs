@@ -174,8 +174,18 @@ await Promise.all([
     const asked = await page.textContent('#mission-say')
     await page.click('#other-mission')
     must((await page.textContent('#mission-say')) !== asked, 'the same mission twice')
+    must(/^\d+\.\d seconds\. Play again/.test(await page.textContent('#won-time')), await page.textContent('#won-time'))
     await page.click('#replay')
-    must((await page.textContent('#score')) === 'Treasure 0 of 1', 'play again did not reset the treasure')
+    await page.waitForFunction(() => document.querySelector('#score').textContent === 'Treasure 0 of 1')
+    // Race: dawdle, and the pale hero gets ahead.
+    must(/pale one/.test(await page.textContent('#coach')), await page.textContent('#coach'))
+    await page.waitForFunction(() => { const p = window.running.peek(); return p?.ghost > p?.x + 150 }, null, { timeout: 15000 })
+    await shot('phone-ghost')
+    await page.mouse.move(right.x + 20, right.y + 20)
+    await page.mouse.down()
+    await page.waitForSelector('#won:not([hidden])', { timeout: 15000 })
+    await page.mouse.up()
+    must(/Your fastest is \d+\.\d seconds/.test(await page.textContent('#won-time')), await page.textContent('#won-time'))
   }),
   check('phone sideways: lose, then see it counted', wide, async ({ page, must, shot }) => {
     await page.setInputFiles('#pick', await makePhoto(page, 'spikes'))
@@ -378,7 +388,7 @@ await Promise.all([
     await page.keyboard.up('ArrowRight')
     must(/^Page 1: /.test(await page.textContent('#mission-say')), await page.textContent('#mission-say'))
     await page.click('#replay')
-    must(/^Page 1 of 2/.test(await page.textContent('#score')), 'playing again starts at the first page')
+    await page.waitForFunction(() => /^Page 1 of 2/.test(document.querySelector('#score').textContent))
     await page.click('#leave')
     await page.click('#drop-page')
     must(await page.isHidden('#pages'), 'one page should be left')

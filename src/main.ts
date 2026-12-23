@@ -1,6 +1,7 @@
 import './ui/style.css'
 import { playLevel, type Running } from './game/scene'
 import type { Input } from './game/physics'
+import { seconds, type Tape } from './game/tape'
 import { setSound, soundOn, wakeSound } from './game/sound'
 import { sampleDrawing, type Drawing } from './synth/drawing'
 import { LESSONS } from './synth/lessons'
@@ -44,6 +45,12 @@ let running: Running | null = null
 /** The pages being played, and which one we are on. */
 let pages: Level[] = []
 let pageAt = 0
+/** The winning run on each page, this time round. */
+let reel: Tape[] = []
+/** The fastest run on each page, to race against. */
+const fastest = new WeakMap<Level, Tape>()
+/** The fastest time for all these pages together. */
+let record: { pages: Level[]; time: number } | null = null
 /** Lives lost on the pages before this one. */
 let lostBefore = 0
 let backTo: ScreenName = 'home'
@@ -226,7 +233,8 @@ function coach(text: string, keys: Key[] = [], seconds = 0) {
 
 /** The next thing worth saying on a page of the child's own. */
 function nextTip() {
-  if (!knows.walk) coach('Hold an arrow to walk.', ['left', 'right'])
+  if (pages[pageAt] && fastest.has(pages[pageAt]) && !twoPlayers) coach('The pale one is your fastest run. Can you beat it?', [], 5)
+  else if (!knows.walk) coach('Hold an arrow to walk.', ['left', 'right'])
   else if (!knows.jump) coach('Press the big arrow to jump.', ['jump'])
   else if (twoPlayers) coach('Player two: tap a red monster to make it hop!', [], 7)
   else coach('Get all the blue treasure!', [], 4)
@@ -268,6 +276,7 @@ function start(what: Level | Level[], back: ScreenName, { asLesson = -1, two = f
   lesson = asLesson
   twoPlayers = two
   lostBefore = 0
+  reel = []
   playPage(0)
   const l = LESSONS[lesson]
   if (l) coach(l.say, l.keys)
@@ -292,12 +301,15 @@ function playPage(n: number) {
     hero: pages.slice(0, n).reverse().find((p) => p.hero)?.hero,
     exit: more || (pages.length > 1 && !level.things.some((t) => t.kind === 'treasure')),
     more,
+    ghost: twoPlayers || lesson >= 0 ? undefined : fastest.get(level),
     onReport: (r) => {
       const l = LESSONS[lesson]
       const found = r.total ? `Treasure ${r.collected} of ${r.total}` : 'No treasure on this page'
       $('score').textContent = l ? `Lesson ${lesson + 1} of ${LESSONS.length}` : pages.length > 1 ? `Page ${n + 1} of ${pages.length}. ${found}` : found
       if (!r.won) return
       clearTimeout(cheer) // the last treasure reports twice: collected, then won
+      reel[n] = r.tape
+      if (!l && !twoPlayers && seconds(r.tape) < (fastest.has(level) ? seconds(fastest.get(level)!) : Infinity)) fastest.set(level, r.tape)
       if (l && lesson + 1 < LESSONS.length) {
         coach('Great!')
         cheer = window.setTimeout(() => void teach(lesson + 1), 1300)
@@ -320,6 +332,17 @@ function playPage(n: number) {
   if (import.meta.env.DEV) Object.assign(window, { running })
 }
 
+/** How long it took, next to the best time for the same pages. */
+function timing(): string {
+  const time = reel.reduce((n, t) => n + seconds(t), 0)
+  const say = (t: number) => `${t.toFixed(1)} seconds`
+  if (twoPlayers) return `${say(time)} against a second player!`
+  const old = record && record.pages.length === pages.length && record.pages.every((p, i) => p === pages[i]) ? record.time : null
+  if (old === null || time < old) record = { pages, time }
+  if (old === null) return `${say(time)}. Play again to race yourself!`
+  return time < old ? `${say(time)}. Your fastest yet!` : `${say(time)}. Your fastest is ${say(old)}.`
+}
+
 /** The message after a win. After the lessons it points to the next step instead. */
 function finish(tries: number) {
   const learned = lesson >= 0
@@ -329,6 +352,8 @@ function finish(tries: number) {
     : tries === 1
       ? 'You won on your first try.'
       : `It took ${tries} tries.`
+  $('won-time').hidden = learned
+  $('won-time').textContent = learned ? '' : timing()
   $('replay').textContent = learned ? 'See how to draw' : 'Play again'
   $('another').textContent = learned ? 'Play a whole page' : 'Draw another one'
   $('won').hidden = false
@@ -428,9 +453,7 @@ $('leave').onclick = () => {
 }
 $('replay').onclick = () => {
   if (lesson >= 0) return openHowTo()
-  $('won').hidden = true
-  if (pages.length > 1) return start(pages, backTo, { two: twoPlayers })
-  running?.restart()
+  start(pages, backTo, { two: twoPlayers })
 }
 $('again').onclick = () => {
   if (!$('won').hidden) return

@@ -3,6 +3,7 @@ import { background, type Cutout, type Level, type Thing } from '../vision/level
 import { toCanvas } from '../ui/canvas'
 import { DT, hop, makeWorld, shift, start, step, type Event, type Input, type State, type World } from './physics'
 import { play } from './sound'
+import { newTape, playback, record, type Tape } from './tape'
 
 const PEN = { red: 0xe0252f, green: 0x178a43, blue: 0x1c5fd4, black: 0x1f1c26 }
 
@@ -11,6 +12,8 @@ export interface Report {
   total: number
   tries: number
   won: boolean
+  /** This try, from its first tick. */
+  tape: Tape
 }
 
 /** What the hero is up to when nobody is steering. */
@@ -26,7 +29,7 @@ export interface Running {
   /** A tap by the second player, in page pixels. */
   tap(x: number, y: number): void
   /** For tests: where the hero is now. */
-  peek(): { x: number; y: number; status: string; mood: Mood; monsters: { x: number; y: number }[] }
+  peek(): { x: number; y: number; status: string; mood: Mood; monsters: { x: number; y: number }[]; ghost: number | null }
 }
 
 export interface Setup {
@@ -42,6 +45,8 @@ export interface Setup {
   exit?: boolean
   /** Another page follows, so there is no party yet. */
   more?: boolean
+  /** An earlier run to race against. */
+  ghost?: Tape
 }
 
 /** Play a level inside `parent`. `input` is read on every tick. */
@@ -84,6 +89,8 @@ class PageScene extends Scene {
   private idle = 0
   private mood: Mood = 'playing'
   private wonAt = 0
+  private tape = newTape(false)
+  private ghost?: { image: GameObjects.Image; state: State; tick: number }
   tries = 1
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -111,6 +118,11 @@ class PageScene extends Scene {
     })
     const who = level.hero ?? this.setup.hero
     this.textures.addCanvas('hero', who ? toCanvas(who.sprite) : stickFigure())
+    if (this.setup.ghost) {
+      const image = this.add.image(0, 0, 'hero').setOrigin(0.5, 1).setDisplaySize(world.hero.w, world.hero.h).setVisible(false)
+      this.ghost = { image, state: start(world), tick: 0 }
+      this.resetGhost()
+    }
     this.hero = this.add.image(0, 0, 'hero').setOrigin(0.5, 1).setDisplaySize(world.hero.w, world.hero.h)
 
     const dot = document.createElement('canvas')
@@ -132,7 +144,7 @@ class PageScene extends Scene {
   }
 
   peek() {
-    return { x: this.state.x, y: this.state.y, status: this.state.status, mood: this.mood, monsters: this.world.things.flatMap((t, i) => (t.kind === 'monster' ? [this.middle(i)] : [])) }
+    return { x: this.state.x, y: this.state.y, status: this.state.status, mood: this.mood, ghost: this.ghost?.image.visible ? this.ghost.state.x : null, monsters: this.world.things.flatMap((t, i) => (t.kind === 'monster' ? [this.middle(i)] : [])) }
   }
 
   tap(x: number, y: number) {
@@ -145,7 +157,26 @@ class PageScene extends Scene {
       const d = Math.hypot(m.x - x, m.y - y) - Math.max(t.box.w, t.box.h) / 2
       if (d < near) (near = d), (best = i)
     })
-    if (best >= 0 && hop(this.world, this.state, best)) play('hop')
+    if (best < 0 || !hop(this.world, this.state, best)) return
+    this.tape.hops.push([this.tape.keys.length, best])
+    play('hop')
+  }
+
+  private resetGhost() {
+    if (!this.ghost) return
+    this.ghost.state = start(this.world)
+    this.ghost.state.held = this.setup.ghost!.held
+    this.ghost.tick = 0
+  }
+
+  /** The pale hero: the fastest run so far, from the same moment. */
+  private haunt() {
+    const { ghost: g, state } = this
+    if (!g) return
+    const { state: s, image } = g
+    image.setVisible(state.status === 'play' && s.status === 'play').setAlpha(0.28)
+    const run = s.grounded ? Math.abs(s.vx) / 300 : 0
+    image.setPosition(s.x, s.y + 2 - Math.abs(Math.sin(s.x * 0.06)) * 7 * run).setFlipX(s.face < 0)
   }
 
   /** Start over from the frame. */
@@ -154,6 +185,8 @@ class PageScene extends Scene {
     this.state = start(this.world)
     // Do not jump at once because a finger is still on the button.
     this.state.held = this.keys.jump
+    this.tape = newTape(this.keys.jump)
+    this.resetGhost()
     this.left = 0
     this.waking = 0
     this.idle = 0
@@ -179,8 +212,11 @@ class PageScene extends Scene {
     this.left += dt
     while (this.left >= DT) {
       this.left -= DT
+      if (this.ghost && this.state.status === 'play') playback(this.setup.ghost!, this.ghost.tick++, this.world, this.ghost.state)
+      if (this.state.status === 'play') record(this.tape, this.keys)
       for (const e of step(this.world, this.state, this.keys)) this.show(e)
     }
+    this.haunt()
     this.pose(dt)
     this.point(dt)
   }
@@ -256,6 +292,7 @@ class PageScene extends Scene {
       total: things.filter((t) => t.kind === 'treasure').length,
       tries: this.tries,
       won: this.state.status === 'won',
+      tape: this.tape,
     })
   }
 
