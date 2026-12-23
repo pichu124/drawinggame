@@ -211,7 +211,7 @@ function start(level: Level, back: ScreenName, asLesson = -1) {
         return
       }
       coach('')
-      cheer = window.setTimeout(() => finish(r.tries), 700)
+      cheer = window.setTimeout(() => finish(r.tries), 2100) // time for the page to dance
     },
     (e) => {
       if (e.type === 'lost') lost(e.how)

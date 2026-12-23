@@ -295,6 +295,28 @@ await Promise.all([
     must(/I can see it/.test(await page.textContent('#caption')), await page.textContent('#caption'))
     await shot('mission-seen')
   }),
+  check('the drawing comes alive: wakes, looks for treasure, fears red, dances', phone, async ({ page, must, shot }) => {
+    const mood = (m) => page.waitForFunction((m) => window.running?.peek()?.mood === m, m, { timeout: 9000 })
+    await page.setInputFiles('#pick', await makePhoto(page, 'spikes'))
+    await page.waitForSelector('#review:not([hidden])')
+    await page.click('#go')
+    await mood('waking')
+    await shot('alive-waking')
+    await mood('looking')
+    await page.keyboard.down('ArrowRight')
+    await page.waitForFunction(() => window.running.peek().x > 440)
+    await page.keyboard.up('ArrowRight')
+    await mood('scared')
+    await shot('alive-scared')
+    await page.keyboard.down('ArrowRight')
+    await page.keyboard.down('Space')
+    await mood('dancing')
+    await page.waitForTimeout(900)
+    must(await page.isHidden('#won'), 'the message should let the page dance first')
+    await shot('alive-dancing')
+    await page.keyboard.up('ArrowRight')
+    await page.keyboard.up('Space')
+  }),
   check('winning, then quickly starting again, shows no old message', phone, async ({ page, must }) => {
     await page.setInputFiles('#pick', await makePhoto(page, 'easy'))
     await page.waitForSelector('#review:not([hidden])')
@@ -304,7 +326,7 @@ await Promise.all([
     await page.waitForFunction(() => window.running.peek().status === 'won', null, { timeout: 15000 })
     await page.evaluate(() => { document.querySelector('#leave').click(); document.querySelector('#go').click() })
     await page.keyboard.up('ArrowRight')
-    await page.waitForTimeout(1000)
+    await page.waitForTimeout(2600)
     must(await page.isHidden('#won'), 'the old message covers the new game')
     must((await page.locator('#stage canvas').count()) === 1, 'more than one game is running')
   }),

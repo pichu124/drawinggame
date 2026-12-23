@@ -1,5 +1,5 @@
 import { AUTO, Game, Scale, Scene, type GameObjects } from 'phaser'
-import { background, type Level } from '../vision/level'
+import { background, type Level, type Thing } from '../vision/level'
 import { toCanvas } from '../ui/canvas'
 import { DT, makeWorld, start, step, type Event, type Input, type State, type World } from './physics'
 import { play } from './sound'
@@ -13,12 +13,18 @@ export interface Report {
   won: boolean
 }
 
+/** What the hero is up to when nobody is steering. */
+export type Mood = 'waking' | 'playing' | 'looking' | 'scared' | 'dancing'
+
+/** Seconds the hero takes to wake up, stretch and hop out of the frame. */
+const WAKE = 1.3
+
 export interface Running {
   /** From the top. `counted` adds to the number of tries instead of starting at one. */
   restart(counted?: boolean): void
   stop(): void
   /** For tests: where the hero is now. */
-  peek(): { x: number; y: number; status: string }
+  peek(): { x: number; y: number; status: string; mood: Mood }
 }
 
 /** Play a level inside `parent`. `input` is read on every tick. */
@@ -57,6 +63,10 @@ class PageScene extends Scene {
   private arrow!: GameObjects.Image
   private stride = 0
   private squash = 0
+  private waking = 0
+  private idle = 0
+  private mood: Mood = 'playing'
+  private wonAt = 0
   tries = 1
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -96,11 +106,15 @@ class PageScene extends Scene {
     this.textures.addCanvas('dot', dot)
     this.textures.addCanvas('arrow', downArrow())
     this.arrow = this.add.image(0, 0, 'arrow').setOrigin(0.5, 1).setVisible(false)
+    if (level.hero && !this.calm) {
+      this.waking = WAKE
+      play('wake')
+    }
     this.report()
   }
 
   peek() {
-    return { x: this.state.x, y: this.state.y, status: this.state.status }
+    return { x: this.state.x, y: this.state.y, status: this.state.status, mood: this.mood }
   }
 
   /** Start over from the frame. */
@@ -110,6 +124,8 @@ class PageScene extends Scene {
     // Do not jump at once because a finger is still on the button.
     this.state.held = this.keys.jump
     this.left = 0
+    this.waking = 0
+    this.idle = 0
     this.searching = 0
     this.tweens.killAll()
     this.time.removeAllEvents()
@@ -124,6 +140,11 @@ class PageScene extends Scene {
   update(_: number, ms: number) {
     const dt = Math.min(0.05, ms / 1000)
     this.clock += dt
+    if (this.waking > 0) {
+      // A child in a hurry can cut this short.
+      if (this.keys.left || this.keys.right || this.keys.jump) this.waking = 0
+      else return this.wake(dt)
+    }
     this.left += dt
     while (this.left >= DT) {
       this.left -= DT
@@ -133,17 +154,46 @@ class PageScene extends Scene {
     this.point(dt)
   }
 
+  /** The drawing stirs, stretches, and hops out of its frame. */
+  private wake(dt: number) {
+    this.waking = Math.max(0, this.waking - dt)
+    this.mood = 'waking'
+    const { hero, world } = this
+    const { box } = this.level.hero!
+    const t = 1 - this.waking / WAKE
+    const x = box.x + box.w / 2
+    const y = box.y + box.h
+    if (t < 0.55) {
+      const k = 1 + Math.sin(t * 24) * 0.07
+      hero.setPosition(x, y).setDisplaySize(box.w * (2 - k), box.h * k).setRotation(Math.sin(t * 34) * 0.09)
+      return
+    }
+    const u = (t - 0.55) / 0.45
+    const mix = (a: number, b: number) => a + (b - a) * u
+    hero
+      .setPosition(mix(x, world.spawn.x), mix(y, world.spawn.y) - Math.sin(u * Math.PI) * 46)
+      .setDisplaySize(mix(box.w, world.hero.w), mix(box.h, world.hero.h))
+      .setRotation(Math.sin(u * Math.PI) * 0.2)
+  }
+
+  /** The nearest thing of a kind that is still there, and how far away its middle is. */
+  private nearest(kind: Thing['kind']) {
+    const { state: s, world } = this
+    let best = -1
+    let far = Infinity
+    world.things.forEach((t, i) => {
+      if (t.kind !== kind || s.taken[i]) return
+      const d = Math.hypot(t.box.x + t.box.w / 2 - s.x, t.box.y + t.box.h / 2 - (s.y - world.tall / 2)) - Math.max(t.box.w, t.box.h) / 2
+      if (d < far) (far = d), (best = i)
+    })
+    return { i: best, far }
+  }
+
   /** Point at the nearest treasure: at the start, and again when nothing was found for a while. */
   private point(dt: number) {
     const { state: s, world } = this
     this.searching += dt
-    let best = -1
-    let near = Infinity
-    world.things.forEach((t, i) => {
-      if (t.kind !== 'treasure' || s.taken[i]) return
-      const d = Math.hypot(t.box.x + t.box.w / 2 - s.x, t.box.y + t.box.h / 2 - s.y)
-      if (d < near) (near = d), (best = i)
-    })
+    const best = this.nearest('treasure').i
     const show = best >= 0 && s.status === 'play' && (this.searching < 5 || this.searching > 12)
     this.arrow.setVisible(show)
     if (!show) return
@@ -188,6 +238,16 @@ class PageScene extends Scene {
       if (!this.calm)
         for (const [i, c] of [PEN.red, PEN.green, PEN.blue, PEN.black].entries())
           this.splash((this.level.w * (i + 1)) / 5, this.level.h * 0.35, c, 22)
+      this.wonAt = this.clock
+      // Everything found comes back to dance.
+      this.time.delayedCall(380, () => {
+        art.forEach((a, i) => {
+          if (!state.taken[i]) return
+          const { box } = this.level.things[i]
+          this.tweens.killTweensOf(a)
+          a.setVisible(true).setAlpha(1).setPosition(box.x + box.w / 2, box.y + box.h / 2)
+        })
+      })
       this.report()
     } else if (e.type === 'lost') {
       play('lost')
@@ -209,25 +269,69 @@ class PageScene extends Scene {
   /** Move the drawing without redrawing it: lean, bob and squash only. */
   private pose(dt: number) {
     const { state: s, world, hero } = this
+    const danger = this.nearest('monster')
+    const goal = this.nearest('treasure')
+    const resting = s.grounded && !this.keys.left && !this.keys.right && Math.abs(s.vx) < 5
+    this.idle = resting ? this.idle + dt : 0
+    this.mood =
+      s.status === 'won' ? 'dancing' : s.status !== 'play' ? 'playing' : danger.far < 120 ? 'scared' : this.idle > 0.8 && goal.i >= 0 ? 'looking' : 'playing'
+    const beat = (this.clock - this.wonAt) * 8
+
     if (s.status !== 'lost') {
       const run = s.grounded ? Math.abs(s.vx) / 300 : 0
       this.stride += dt * 17 * run
       this.squash += -this.squash * Math.min(1, dt * 11)
       const breathe = this.calm || run ? 0 : Math.sin(this.clock * 4) * 0.02
-      const k = 1 - this.squash + breathe
-      const hop = Math.abs(Math.sin(this.stride)) * 7 * run
-      hero.setPosition(s.x, s.y + 2 - hop)
+      let k = 1 - this.squash + breathe
+      let hop = Math.abs(Math.sin(this.stride)) * 7 * run
+      let turn = s.grounded ? Math.sin(this.stride) * 0.13 * run : s.vx * 0.00035
+      let face: number = s.face
+      let x = s.x
+      if (this.mood === 'looking') {
+        const { box } = world.things[goal.i]
+        face = box.x + box.w / 2 < s.x ? -1 : 1
+        // Lean towards it, with an eager little hop now and then.
+        if (!this.calm) {
+          turn = face * 0.09
+          hop = Math.max(0, Math.sin(this.idle * 5) - 0.55) * 34
+        }
+      } else if (this.mood === 'scared' && !this.calm) {
+        const { box } = world.things[danger.i]
+        const away = box.x + box.w / 2 < s.x ? 1 : -1
+        x += Math.sin(this.clock * 48) * 2.2
+        turn += away * 0.12
+        k -= 0.07
+      } else if (this.mood === 'dancing' && !this.calm) {
+        hop = Math.abs(Math.sin(beat)) * 40
+        turn = Math.sin(beat) * 0.3
+        face = Math.sin(beat / 2) < 0 ? -1 : 1
+      }
+      hero.setPosition(x, s.y + 2 - hop)
       hero.setDisplaySize(world.hero.w * (2 - k), world.hero.h * k)
-      hero.setFlipX(s.face < 0)
-      hero.setRotation(s.grounded ? Math.sin(this.stride) * 0.13 * run : s.vx * 0.00035)
+      hero.setFlipX(face < 0)
+      hero.setRotation(turn)
     }
     if (this.calm) return
     this.art.forEach((a, i) => {
-      const kind = this.level.things[i].kind
+      const { kind, box } = this.level.things[i]
+      const x = box.x + box.w / 2
+      const y = kind === 'treasure' ? box.y + box.h / 2 : box.y + box.h
+      if (s.status === 'won') {
+        if (this.tweens.isTweening(a)) return
+        const b = beat + i * 0.9
+        a.setPosition(x, y - Math.abs(Math.sin(b)) * 24).setRotation(Math.sin(b) * 0.22).setScale(1)
+        return
+      }
       if (s.taken[i] || this.tweens.isTweening(a)) return
       const t = this.clock * 3 + i * 1.7
-      if (kind === 'treasure') a.setRotation(Math.sin(t) * 0.09).setScale(1 + Math.sin(t * 1.3) * 0.04)
-      if (kind === 'monster') a.setScale(1 - Math.sin(t * 1.6) * 0.03, 1 + Math.sin(t * 1.6) * 0.06)
+      const close = i === (kind === 'monster' ? danger : goal).i ? 1 - Math.min(1, Math.max(0, (kind === 'monster' ? danger : goal).far - 40) / 160) : 0
+      // Treasure cannot wait to be found. Monsters puff themselves up.
+      if (kind === 'treasure') a.setRotation(Math.sin(t * 2) * (0.07 + close * 0.14)).setScale(1 + Math.sin(t * 1.3) * 0.04 + close * 0.12)
+      if (kind === 'monster') {
+        const puff = 1 + close * 0.14
+        a.setPosition(x + Math.sin(this.clock * 40) * 2 * close, y).setRotation(0)
+        a.setScale((1 - Math.sin(t * 1.6) * 0.03) * puff, (1 + Math.sin(t * 1.6) * 0.06) * puff)
+      }
     })
   }
 }

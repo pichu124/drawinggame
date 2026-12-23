@@ -1,5 +1,5 @@
 /** Small synthesised sounds, so there is nothing to download. */
-export type Sound = 'jump' | 'bounce' | 'collect' | 'lost' | 'won'
+export type Sound = 'wake' | 'jump' | 'bounce' | 'collect' | 'lost' | 'won'
 
 let ctx: AudioContext | null = null
 let on = true
@@ -21,6 +21,7 @@ export function wakeSound() {
 
 /** Each note: start time, length, start pitch, end pitch, wave. */
 const NOTES: Record<Sound, [number, number, number, number, OscillatorType][]> = {
+  wake: [[0, 0.09, 420, 620, 'triangle'], [0.14, 0.09, 520, 760, 'triangle'], [0.62, 0.2, 340, 720, 'triangle']],
   jump: [[0, 0.13, 300, 560, 'triangle']],
   bounce: [[0, 0.24, 200, 900, 'triangle']],
   collect: [[0, 0.08, 784, 784, 'triangle'], [0.07, 0.16, 1175, 1175, 'triangle']],
