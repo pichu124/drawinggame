@@ -189,6 +189,7 @@ class PageScene extends Scene {
 
   /** Start over from the frame. */
   again(tries = 1) {
+    if (!this.hero) return // still being set up, so already at the start
     this.tries = tries
     this.state = start(this.world)
     // Do not jump at once because a finger is still on the button.

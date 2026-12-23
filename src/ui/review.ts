@@ -7,6 +7,9 @@ import { speak } from './voice'
 
 const $ = (id: string) => document.getElementById(id)!
 
+/** In a book, a page without treasure is won by crossing it. */
+const BARE = 'No blue treasure on this page. Just get to the right side!'
+
 /** Shows what was read, one colour at a time, and lets anyone put mistakes right. */
 export class Review {
   level!: Level
@@ -15,7 +18,7 @@ export class Review {
   private heroBox: Rect | undefined
   private picking = false
   private guest = false
-  private last = true
+  private inBook = false
   private tapped: { x: number; y: number } | null = null
   private timers: number[] = []
 
@@ -80,10 +83,10 @@ export class Review {
   }
 
   /** `note` is said in place of the tour of the colours. `guest`: the hero comes from an earlier page. */
-  open(level: Level, { note = '', guest = false, last = true } = {}) {
+  open(level: Level, { note = '', guest = false, inBook = false } = {}) {
     this.level = level
     this.guest = guest
-    this.last = last
+    this.inBook = inBook
     this.heroBox = level.picked
     this.picking = false
     $('caption').textContent = ''
@@ -117,7 +120,7 @@ export class Review {
   private rest() {
     this.light(NONE)
     this.say(
-      this.count(4) || !this.last ? 'Ready? Tap a shape first if its colour is wrong.' : 'Nobody can win yet. Tap a shape to turn it into blue treasure.',
+      this.count(4) ? 'Ready? Tap a shape first if its colour is wrong.' : this.inBook ? BARE : 'Nobody can win yet. Tap a shape to turn it into blue treasure.',
     )
   }
 
@@ -181,7 +184,7 @@ export class Review {
     this.lit = ink
     for (const b of $('show').querySelectorAll<HTMLElement>('[data-ink]')) b.setAttribute('aria-pressed', String(Number(b.dataset.ink) === ink))
     const pen = PENS.find((p) => p.ink === ink)
-    if (pen) this.say(pen.found(this.count(ink)))
+    if (pen) this.say(ink === 4 && this.inBook && !this.count(4) ? BARE : pen.found(this.count(ink)))
     this.paint()
   }
 

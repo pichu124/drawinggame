@@ -133,7 +133,7 @@ export function makeWorld(level: Level, { still, hero: guest, exit = false }: Op
     if (!still) t.move = moveFor(world, t)
     const foot = t.box.y + t.box.h
     const drop = (surface(world, t.box.x + t.box.w / 2, foot - 30, h) ?? h) - foot - (t.move?.kind === 'fly' ? t.move.down : 0) - 12
-    t.hop = drop > 40 ? Math.min(HOP_HIGH, drop) : -HOP_HIGH
+    t.hop = drop > 40 ? Math.min(HOP_HIGH, drop) : -Math.min(HOP_HIGH, Math.max(16, roomAbove(world, t.box) - 12))
   }
   return world
 }
@@ -265,13 +265,23 @@ export function shift(world: World, s: State, i: number): { x: number; y: number
   return spot
 }
 
+/** How far a thing can rise before it meets something drawn, or the top of the page. */
+function roomAbove(world: World, box: Rect): number {
+  const { cell } = world
+  const c1 = Math.floor((box.x + box.w) / cell)
+  // Ground it stands on may poke into the lower half of its box.
+  for (let row = Math.floor((box.y + box.h / 2) / cell); row >= 0; row--)
+    for (let col = Math.floor(box.x / cell); col <= c1; col++) if (isSet(world, world.solid, col, row)) return Math.max(0, box.y - (row + 1) * cell)
+  return box.y
+}
+
 const ROAM = 85
 const SOAR = 85
 
 /** The drawing decides: on the ground it walks, in the air it flies, a row of spikes stays. Small is quick, big is slow. */
 function moveFor(world: World, t: Body): Move | undefined {
   const { box } = t
-  if (box.w > box.h * 2.2) return
+  const wide = box.w > box.h * 2.2
   const speed = Math.min(105, Math.max(28, 4200 / Math.sqrt(box.w * box.h)))
   const cx = box.x + box.w / 2
   const foot = box.y + box.h
@@ -279,6 +289,7 @@ function moveFor(world: World, t: Body): Move | undefined {
 
   const home = groundAt(cx, foot - Math.min(34, box.h * 0.5), foot + 22)
   if (home !== null) {
+    if (wide) return // a row of spikes
     const others = world.things.filter((o) => o !== t && o.kind !== 'treasure')
     const feet = box.w * 0.32
     const free = (d: number, y: number) => {
@@ -314,12 +325,14 @@ function moveFor(world: World, t: Body): Move | undefined {
       })
       return { kind: 'walk', lo: -left.length, hi: right.length, speed, lift }
     }
-    if (left.length + right.length > 0) return
+    return // no room to walk
   }
 
-  const below = groundAt(cx, foot, world.h) ?? world.h
+  const ground = groundAt(cx, foot, world.h)
+  if (wide && ground === null && foot > world.h * 0.75) return // spikes in a pit
+  const below = ground ?? world.h
   const down = Math.max(0, Math.min(SOAR / 2, below - foot - 12))
-  const up = Math.max(0, Math.min(SOAR - down, box.y - 6))
+  const up = Math.max(0, Math.min(SOAR - down, roomAbove(world, box) - 12))
   return up + down >= 30 ? { kind: 'fly', up, down, speed } : undefined
 }
 

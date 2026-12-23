@@ -32,7 +32,7 @@ const howTo = new HowTo()
 let photo: ({ img: Img; quad: Quad | null } & Purpose) | null = null
 /** What a photo is for. Without a `page` it starts a new book. */
 interface Purpose {
-  page?: number
+  page?: number | 'new'
   mission?: Mission
   before?: Level
 }
@@ -49,7 +49,15 @@ let pageAt = 0
 /** The winning run on each page, this time round. */
 let reel: Tape[] = []
 /** The fastest run on each page, to race against. */
-const fastest = new WeakMap<Level, Tape>()
+const fastest = new WeakMap<Level, { tape: Tape; exit: boolean }>()
+/** Only a run that ended in the same place is worth racing. */
+const rival = (l: Level, exit: boolean) => {
+  const f = fastest.get(l)
+  return f?.exit === exit ? f.tape : undefined
+}
+const hasMonster = (l: Level) => l.things.some((t) => t.kind === 'monster')
+const hasTreasure = (l: Level) => l.things.some((t) => t.kind === 'treasure')
+const endsAtSide = (n: number) => n + 1 < pages.length || (pages.length > 1 && !hasTreasure(pages[n]))
 /** The fastest time for all these pages together. */
 let record: { pages: Level[]; time: number } | null = null
 /** Being made while the winning run is played back. */
@@ -71,6 +79,7 @@ function go(name: ScreenName) {
     void film?.stop()
     film = null
     letGo()
+    dropFilm()
   }
   if (name === 'home' || name === 'test-log') photo = null
   for (const s of document.querySelectorAll<HTMLElement>('.screen')) s.hidden = s.id !== name
@@ -82,6 +91,11 @@ function go(name: ScreenName) {
 async function open(file: File | undefined, purpose: Purpose = {}) {
   if (!file) return
   $('home-error').hidden = true
+  // Big photos take a moment, and nothing should be tapped meanwhile.
+  const art = $('work-art') as HTMLCanvasElement
+  art.width = 480
+  art.height = 340
+  go('work')
   let img: Img
   try {
     img = await loadPhoto(file)
@@ -94,7 +108,7 @@ async function open(file: File | undefined, purpose: Purpose = {}) {
 
 function sorry(text: string, purpose: Purpose) {
   if (purpose.page !== undefined) {
-    go('review')
+    showPage()
     return review.tell(text)
   }
   go('home')
@@ -117,7 +131,8 @@ async function read(corners?: Quad) {
   if (!got) return fixCorners()
   mine.quad = got.quad
   if (mine.page === undefined) book = []
-  at = mine.page ?? 0
+  at = mine.page === 'new' ? book.length : (mine.page ?? 0)
+  if (mine.page === 'new') mine.page = at
   book[at] = got.level
   const { mission: asked, before } = mine
   showPage(
@@ -138,7 +153,7 @@ async function read(corners?: Quad) {
 function showPage(note = '') {
   go('review')
   const many = book.length > 1
-  review.open(book[at], { note, guest: at > 0, last: at === book.length - 1 })
+  review.open(book[at], { note, guest: at > 0, inBook: many })
   $('fix-corners').hidden = true
   $('add-page').hidden = book.length >= MOST_PAGES
   $('drop-page').hidden = !many
@@ -166,6 +181,7 @@ function keep() {
 
 function fixCorners() {
   if (!photo) return
+  keep()
   go('corners')
   askCorners(photo.img, photo.quad, (q) => void read(q))
 }
@@ -182,7 +198,7 @@ for (const id of ['snap', 'snap2', 'pick']) onPhoto(id, (file) => void open(file
 onPhoto('snap-more', (file) => void open(file, { page: at, mission, before: book[at] }))
 onPhoto('snap-page', (file) => {
   keep()
-  void open(file, { page: book.length })
+  void open(file, { page: 'new' })
 })
 $('drop-page').onclick = () => {
   book.splice(at, 1)
@@ -239,10 +255,10 @@ function coach(text: string, keys: Key[] = [], seconds = 0) {
 
 /** The next thing worth saying on a page of the child's own. */
 function nextTip() {
-  if (pages[pageAt] && fastest.has(pages[pageAt]) && !twoPlayers) coach('The pale one is your fastest run. Can you beat it?', [], 5)
+  if (pages[pageAt] && rival(pages[pageAt], endsAtSide(pageAt)) && !twoPlayers) coach('The pale one is your fastest run. Can you beat it?', [], 5)
   else if (!knows.walk) coach('Hold an arrow to walk.', ['left', 'right'])
   else if (!knows.jump) coach('Press the big arrow to jump.', ['jump'])
-  else if (twoPlayers) coach('Player two: tap a red monster to make it hop!', [], 7)
+  else if (twoPlayers && hasMonster(pages[pageAt])) coach('Player two: tap a red monster to make it hop!', [], 7)
   else coach('Get all the blue treasure!', [], 4)
 }
 
@@ -251,7 +267,7 @@ function used(key: Key) {
   const skill = key === 'jump' ? 'jump' : 'walk'
   if (knows[skill]) return
   knows[skill] = true
-  if (lesson < 0 && running) {
+  if (lesson < 0 && running && running.peek().status !== 'won') {
     clearTimeout(coachTimer)
     coachTimer = window.setTimeout(nextTip, 900)
   }
@@ -297,6 +313,7 @@ function playPage(n: number) {
   pageAt = n
   const level = pages[n]
   const more = n + 1 < pages.length
+  const exit = endsAtSide(n)
   $('won').hidden = true
   $('play').style.setProperty('--ar', String(level.w / level.h))
   // Turn the page.
@@ -308,11 +325,11 @@ function playPage(n: number) {
     still: lesson >= 0,
     twoPlayers,
     hero: pages.slice(0, n).reverse().find((p) => p.hero)?.hero,
-    exit: more || (pages.length > 1 && !level.things.some((t) => t.kind === 'treasure')),
+    exit,
     more,
     tape: film ? reel[n] : undefined,
     onFrame: film ? (c) => film?.frame(c) : undefined,
-    ghost: film || twoPlayers || lesson >= 0 ? undefined : fastest.get(level),
+    ghost: film || twoPlayers || lesson >= 0 ? undefined : rival(level, exit),
     onReport: (r) => {
       const l = LESSONS[lesson]
       const found = r.total ? `Treasure ${r.collected} of ${r.total}` : 'No treasure on this page'
@@ -324,7 +341,8 @@ function playPage(n: number) {
         return
       }
       reel[n] = r.tape
-      if (!l && !twoPlayers && seconds(r.tape) < (fastest.has(level) ? seconds(fastest.get(level)!) : Infinity)) fastest.set(level, r.tape)
+      const old = rival(level, exit)
+      if (!l && !twoPlayers && (!old || seconds(r.tape) < seconds(old))) fastest.set(level, { tape: r.tape, exit })
       if (l && lesson + 1 < LESSONS.length) {
         coach('Great!')
         cheer = window.setTimeout(() => void teach(lesson + 1), 1300)
@@ -389,7 +407,9 @@ function dropFilm() {
   const video = $('film') as HTMLVideoElement
   if (filmed) URL.revokeObjectURL(video.src)
   filmed = null
+  video.pause()
   video.removeAttribute('src')
+  video.load() // lets go of the film
   video.hidden = $('save-film').hidden = $('film-say').hidden = true
   $('play').classList.remove('filming')
 }
@@ -407,6 +427,7 @@ function timing(): string {
 
 /** The message after a win. After the lessons it points to the next step instead. */
 function finish(tries: number) {
+  coach('')
   const learned = lesson >= 0
   $('won-title').textContent = learned ? 'You can play!' : 'You did it!'
   $('won-tries').textContent = learned
@@ -491,7 +512,6 @@ addEventListener('keyup', (e) => {
 })
 addEventListener('blur', letGo)
 
-const hasMonster = (l: Level) => l.things.some((t) => t.kind === 'monster')
 $('go').onclick = () => {
   keep()
   start(book, 'review')

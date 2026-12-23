@@ -203,6 +203,9 @@ button.pen { cursor: pointer; }
 /* A phone on its side: little height, whatever the width */
 @media (orientation: landscape) and (max-height: 520px) {
   #draw, #review { grid-template-columns: minmax(0, 1fr) 320px; align-items: start; gap: 24px; padding: 14px 20px; }
+  .hud { gap: 6px; }
+  .hud .btn { min-height: 40px; padding: 8px 12px 4px; font-size: 15px; }
+  #score { font-size: 16px; line-height: 1.15; }
   .draw-page, .review-page { position: sticky; top: 14px; }
   .review-page { gap: 12px; }
   .review-page .paper { width: min(100%, calc((100dvh - 96px) * var(--ar, 1.414))); }

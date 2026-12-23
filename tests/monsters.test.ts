@@ -86,6 +86,23 @@ describe('monsters have character', () => {
     for (let y = 760; y < 800; y++) if (bg.data[(y * bg.w + 700) * 4] < 110) dark++
     expect(dark).toBeGreaterThan(5)
   })
+  test('one below a platform never comes up through it', () => {
+    const w = makeWorld(load(GROUND, line('black', [[40, 330], [300, 330]]), blob(150, 385, 55)))
+    const s = start(w)
+    for (let t = 0; t < 2400; t++) step(w, s, idle)
+    expect(s.status).toBe('play')
+  })
+  test('one on the ground with no room to walk stays, it does not sink', () => {
+    const w = makeWorld(load(GROUND, blob(240, 745, 55), line('red', [[330, 760], [420, 760]], 30)))
+    w.things.forEach((_, i) => expect(roam(w, i).tall).toBeLessThan(5))
+  })
+  test('a wide bird in the sky flies, wide spikes in a pit do not', () => {
+    const bird = makeWorld(load(GROUND, line('red', [[620, 380], [700, 420], [780, 380]], 14)))
+    expect(bird.things[0].box.w).toBeGreaterThan(bird.things[0].box.h * 2.2)
+    expect(roam(bird).tall).toBeGreaterThan(50)
+    const pit = makeWorld(load(line('black', [[8, 740], [500, 740]]), line('black', [[760, 740], [1192, 740]]), line('red', [[540, 800], [720, 800]], 30)))
+    expect(roam(pit).tall).toBe(0)
+  })
   test('lessons can ask for monsters that stand still', () => {
     const r = roam(makeWorld(load(GROUND, blob(700, 745, 55)), { still: true }))
     expect(r.wide + r.tall).toBe(0)

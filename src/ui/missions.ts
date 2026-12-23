@@ -28,10 +28,10 @@ export const MISSIONS: Mission[] = [
   { id: 'high', pen: 'blue', say: 'Hide a blue treasure up high! Draw steps to reach it.', fits: (l) => high(l) < 4, done: (a, b) => high(b) > high(a) },
   { id: 'treasure', pen: 'blue', say: 'Draw two more blue treasures!', fits: (l) => count(l, 'treasure') < 8, done: (a, b) => count(b, 'treasure') >= count(a, 'treasure') + 2 },
   // Two photos of one page never give exactly the same ground, so ask for a clear difference.
-  { id: 'step', pen: 'black', say: 'Draw one more black step to jump on!', fits: () => true, done: (a, b) => ground(b) > ground(a) + 0.5 },
+  { id: 'step', pen: 'black', say: 'Draw one more black step to jump on!', fits: () => true, done: (a, b) => ground(b) > ground(a) + 1.1 },
 ]
 
 export function pickMission(page: Level, last?: Mission): Mission {
   const can = MISSIONS.filter((m) => m !== last && m.fits(page))
-  return can[Math.floor(Math.random() * can.length)]
+  return can[Math.floor(Math.random() * can.length)] ?? last ?? MISSIONS[MISSIONS.length - 1]
 }

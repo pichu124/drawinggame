@@ -28,11 +28,13 @@ async function makePhoto(page, what) {
       }
     } else {
       let drawing = d.randomDrawing(3)
-      if (['easy', 'spikes', 'no frame', 'grown', 'second'].includes(what)) {
+      if (['easy', 'spikes', 'no frame', 'grown', 'second', 'bare'].includes(what)) {
         const line = (role, pts, width = 13) => ({ color: d.CLASSIC[role], width, pts: pts.map(([x, y]) => ({ x, y })) })
-        const strokes = [line('black', [[10, 780], [1190, 780]]), line('blue', [[900, 730]], 50)]
-        if (what !== 'second') strokes.push(what === 'no frame' ? line('red', [[140, 100], [140, 200]], 50) : line('red', [[140, 100], [140, 190]], 50))
-        if (what !== 'no frame' && what !== 'second') strokes.push(line('black', [[40, 40], [240, 40], [240, 250], [40, 250], [40, 40]], 9))
+        const strokes = [line('black', [[10, 780], [1190, 780]])]
+        strokes.push(what === 'bare' ? line('green', [[600, 700], [600, 701]], 50) : line('blue', [[900, 730]], 50))
+        const frameless = ['no frame', 'second', 'bare'].includes(what)
+        if (what !== 'second' && what !== 'bare') strokes.push(what === 'no frame' ? line('red', [[140, 100], [140, 200]], 50) : line('red', [[140, 100], [140, 190]], 50))
+        if (!frameless) strokes.push(line('black', [[40, 40], [240, 40], [240, 250], [40, 250], [40, 40]], 9))
         if (what === 'grown') // every mission at once
           strokes.push(line('red', [[600, 750], [600, 760]], 40), line('red', [[1080, 330], [1080, 345]], 50), line('green', [[330, 765], [400, 765]], 30), line('blue', [[620, 200], [620, 205]], 50), line('blue', [[760, 200], [760, 205]], 50), line('black', [[500, 420], [800, 420]]))
         if (what === 'spikes') strokes.push(line('red', [[600, 750], [660, 750]], 40))
@@ -442,6 +444,42 @@ await Promise.all([
     await page.click('#go')
     await page.waitForTimeout(800)
     must(await page.isVisible('#right'), 'still filming after Stop')
+  }),
+  check('a small phone on its side: a book fits, films hush, corrections stay', { ...wide, viewport: { width: 640, height: 340 } }, async ({ page, must, shot }) => {
+    const review = () => page.waitForSelector('#review:not([hidden])')
+    await page.setInputFiles('#pick', await makePhoto(page, 'easy'))
+    await review()
+    // Win it alone twice over, so there is a fastest run for the page as it was.
+    await page.click('#go')
+    await page.keyboard.down('ArrowRight')
+    await page.waitForSelector('#won:not([hidden])', { timeout: 20000 })
+    await page.keyboard.up('ArrowRight')
+    // A film is hushed by leaving.
+    await page.click('#make-film')
+    await page.waitForSelector('#film:not([hidden])', { timeout: 40000 })
+    await page.setInputFiles('#snap-more', { name: 'x.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('nope') })
+    await review()
+    must(await page.evaluate(() => document.querySelector('#film').paused), 'the film plays on')
+    must(await page.isHidden('#fix-corners'), 'no photo, so no corners to fix')
+    await page.setInputFiles('#snap-page', await makePhoto(page, 'bare'))
+    await page.waitForFunction(() => document.querySelectorAll('#pages button').length === 2)
+    await review()
+    await page.click('#show .blue')
+    must(/right side/.test(await page.textContent('#caption')), await page.textContent('#caption'))
+    // A correction survives a look at the corners.
+    await page.locator('#review-art').scrollIntoViewIfNeeded()
+    const c = await page.locator('#review-art').boundingBox()
+    await page.mouse.click(c.x + c.width * 0.5, c.y + (c.height * 700) / 849)
+    await page.click('#swatches .blue')
+    await page.click('#fix-corners')
+    await page.click('#corners-back')
+    await page.click('#show .blue')
+    must(/1 treasure/.test(await page.textContent('#caption')), await page.textContent('#caption'))
+    await page.click('#go')
+    await page.waitForFunction(() => window.running?.peek()?.status === 'play')
+    must((await page.evaluate(() => window.running.peek().ghost)) === null, 'a ghost from when the page ended elsewhere')
+    for (const s of ['#left', '#right', '#jump', '.stage', '#score', '#leave']) must(await fits(page, s), `${s} is off the screen`)
+    await shot('small-book')
   }),
   check('winning, then quickly starting again, shows no old message', phone, async ({ page, must }) => {
     await page.setInputFiles('#pick', await makePhoto(page, 'easy'))

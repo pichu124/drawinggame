@@ -41,6 +41,15 @@ describe('missions after a win', () => {
     expect(mission('spring').fits(bare)).toBe(true)
     expect(mission('spring').done(bare, before)).toBe(true)
   })
+  test('there is always something to ask', () => {
+    const full = page([
+      ...[300, 420, 540, 660].map((x) => line('red', [[x, 700], [x, 710]], 50)),
+      ...[300, 420, 540, 660, 780, 900].map((x) => line('blue', [[x, 150], [x, 160]], 50)),
+    ])
+    const step = mission('step')
+    expect(MISSIONS.filter((m) => m.fits(full))).toEqual([step])
+    expect(pickMission(full, step)).toBe(step)
+  })
   test('asking again gives another one', () => {
     let last = pickMission(before)
     for (let i = 0; i < 20; i++) {
