@@ -473,6 +473,7 @@ await Promise.all([
     await page.waitForSelector('#film:not([hidden])', { timeout: 40000 })
     await page.waitForTimeout(1500)
     await shot('film-card')
+    must(!(await page.evaluate(() => document.querySelector('#film').controls)), 'with controls, turning a phone fills the screen with the film')
     const about = await page.evaluate(async () => {
       const v = document.querySelector('#film')
       await new Promise((r) => (v.readyState ? r() : (v.onloadedmetadata = r)))
@@ -488,6 +489,11 @@ await Promise.all([
       return { w: c.width, h: c.height, white: white / (d.length / 4), ink }
     })
     must(about.w === 1080 && about.white > 0.7 && about.ink > 500, JSON.stringify(about))
+    await page.waitForFunction(() => document.querySelector('#film').ended, null, { timeout: 30000 })
+    await page.click('#film')
+    await page.waitForFunction(() => !document.querySelector('#film').paused)
+    await page.click('#film')
+    await page.waitForFunction(() => document.querySelector('#film').paused)
     const [file] = await Promise.all([page.waitForEvent('download'), page.click('#save-film')])
     must(/^page-jumper\.(mp4|webm)$/.test(file.suggestedFilename()), file.suggestedFilename())
     await file.saveAs(`${out}film${file.suggestedFilename().slice(11)}`)

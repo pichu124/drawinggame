@@ -400,6 +400,13 @@ async function wrap() {
   $('save-film').hidden = $('film').hidden = !got
   if (!got) return
   const video = $('film') as HTMLVideoElement
+  // No browser controls: with them, Android fills the screen with the film when the phone is turned.
+  video.onclick = () => void (video.paused ? video.play().catch(() => {}) : video.pause())
+  video.onkeydown = (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return
+    e.preventDefault()
+    video.click()
+  }
   video.onerror = () => (video.hidden = true) // it can still be saved
   video.src = URL.createObjectURL(got)
   video.scrollIntoView({ block: 'nearest' })

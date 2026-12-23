@@ -8,15 +8,26 @@ const here = new URL('.', import.meta.url).pathname
 const out = `${here}out/phone/`
 mkdirSync(out, { recursive: true })
 
-const adb = (...args) => execFileSync('adb', args, { maxBuffer: 1 << 28 })
-const sh = (cmd) => { try { return adb('shell', cmd).toString().trim() } catch (e) { return String(e.stdout ?? '').trim() } }
+const adb = (...args) => execFileSync('adb', args, { maxBuffer: 1 << 28, timeout: 90000 })
+const sh = (cmd) => {
+  try {
+    return adb('shell', cmd).toString().trim()
+  } catch (e) {
+    // The emulator itself sometimes dies. That says nothing about the app, so say so and stop.
+    if (e.code === 'ETIMEDOUT' || /device .*(not found|offline)|no devices/.test(String(e.stderr))) {
+      console.log(`::error title=FAIL::the emulator is gone, so the rest was not tried (${cmd.slice(0, 60)})`)
+      process.exit(2)
+    }
+    return String(e.stdout ?? '').trim()
+  }
+}
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const shot = (name) => writeFileSync(`${out}${name}.png`, adb('exec-out', 'screencap', '-p'))
 
 /** Runs something in the app's page. */
 async function page(expression) {
   adb('forward', 'tcp:9333', `localabstract:webview_devtools_remote_${sh(`pidof ${APP}`)}`)
-  const list = await (await fetch('http://127.0.0.1:9333/json')).json()
+  const list = await (await fetch('http://127.0.0.1:9333/json', { signal: AbortSignal.timeout(15000) })).json()
   const ws = new WebSocket(list.find((p) => p.type === 'page').webSocketDebuggerUrl)
   try {
     return await new Promise((done, fail) => {
@@ -83,7 +94,7 @@ sh('settings put secure immersive_mode_confirmations confirmed; settings put sys
 await check('opens', async () => {
   sh(`am start -W -n ${APP}/.MainActivity`)
   await screen('home', 90000)
-  await wait(1500)
+  await wait(4000)
   shot('1-home')
   const about = await page(`({ web: navigator.userAgent.match(/Chrome\\/[\\d.]+/)[0], phone: !!window.Capacitor?.Plugins?.Phone, w: innerWidth, h: innerHeight, wide: document.documentElement.scrollWidth })`)
   must(about.phone, 'the page cannot reach the phone')
@@ -177,11 +188,14 @@ await check('the film is saved with the phone’s videos', async () => {
 await check('turning the phone keeps the game', async () => {
   sh('settings put system accelerometer_rotation 0; settings put system user_rotation 1')
   await until('a wide page', () => page('innerWidth > innerHeight'))
+  await wait(1500)
   must((await on()) === 'play', 'the game was lost')
+  must(!(await page('!!document.fullscreenElement')), 'the film took over the screen')
   await tap('#replay')
   await wait(3000)
   shot('7-wide')
   await place('#jump')
+  must(await page(`document.querySelector('#won').hidden`), 'the card is still in the way')
   sh('settings put system user_rotation 0')
   await until('a tall page', () => page('innerWidth < innerHeight'))
 })

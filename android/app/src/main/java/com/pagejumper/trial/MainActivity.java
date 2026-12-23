@@ -1,6 +1,8 @@
 package com.pagejumper.trial;
 
+import android.os.Build;
 import android.os.Bundle;
+import android.view.WindowManager;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
@@ -13,6 +15,12 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(Phone.class);
         super.onCreate(savedInstanceState);
+        // Yellow all the way up, instead of a black strip beside the camera hole. The page itself stays clear of it.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams window = getWindow().getAttributes();
+            window.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(window);
+        }
         if (getBridge() != null) getBridge().addWebViewListener(new WebViewListener() {
             // A phone short of memory may stop the page, most likely while the camera is open.
             // Start it afresh: without this the whole app would close.
