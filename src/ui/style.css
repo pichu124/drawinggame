@@ -154,8 +154,14 @@ button.pen { cursor: pointer; }
 .key.hint { animation: glow 0.9s ease-in-out infinite alternate; }
 .key.hint svg { stroke: var(--blue); }
 @keyframes glow { from { box-shadow: 0 7px 0 var(--desk-deep), 0 0 0 0 var(--blue); } to { box-shadow: 0 7px 0 var(--desk-deep), 0 0 0 9px var(--blue); } }
-.won { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 16px; text-align: center; background: rgb(255 255 255 / 0.86); }
-.won .actions { justify-content: center; }
+.won { position: fixed; inset: 0; z-index: 2; display: grid; padding: 16px; overflow: auto; background: rgb(255 196 46 / 0.8); touch-action: pan-y; }
+.card { margin: auto; width: min(100%, 560px); display: grid; justify-items: center; gap: 14px; padding: 24px 20px; text-align: center; background: var(--paper); box-shadow: 0 14px 0 -4px var(--desk-deep); }
+#won-title:focus { outline: none; }
+.card .actions { justify-content: center; }
+.mission { width: 100%; display: grid; justify-items: center; gap: 12px; padding: 14px 0 18px; border-block: 3px dashed var(--ink); }
+.mission svg { width: 110px; display: block; fill: var(--c); }
+.mission .barrel { fill: var(--paper); stroke: var(--ink); stroke-width: 2; }
+#mission-say { font-size: clamp(21px, 2.4vw, 28px); font-weight: 800; line-height: 1.2; }
 
 /* Test log */
 .log { display: grid; gap: 18px; align-content: start; }

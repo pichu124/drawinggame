@@ -76,7 +76,8 @@ export class Review {
     this.art.onpointercancel = () => (from = null)
   }
 
-  open(level: Level) {
+  /** `note` is said in place of the tour of the colours. */
+  open(level: Level, note = '') {
     this.level = level
     this.heroBox = undefined
     this.picking = false
@@ -88,8 +89,9 @@ export class Review {
       this.pick(true)
       return
     }
-    // Light up each colour once, in the order of the pens.
     this.light(NONE)
+    if (note) return this.say(note)
+    // Light up each colour once, in the order of the pens.
     this.say('Here’s your hero!')
     PENS.forEach((p, i) => this.timers.push(window.setTimeout(() => this.light(p.ink), 1800 + i * 2900)))
     this.timers.push(window.setTimeout(() => this.rest(), 1800 + PENS.length * 2900))

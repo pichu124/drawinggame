@@ -1,7 +1,7 @@
 import { drawingSteps, type Part } from '../synth/drawing'
 import { nextIdea } from './ideas'
 import { drawByHand } from './pencil'
-import { PENS } from './pens'
+import { penIcon } from './pens'
 import { speak } from './voice'
 
 const $ = (id: string) => document.getElementById(id)!
@@ -74,10 +74,4 @@ export class HowTo {
     $('draw-photo').hidden = !end
     speak($('draw-caption').textContent!)
   }
-}
-
-/** A pen held as if writing, in the colour to pick up. */
-function penIcon(css: string): string {
-  const name = PENS.find((p) => p.css === css)!.name
-  return `<svg class="${css}" viewBox="0 0 120 40" role="img" aria-label="${name} pen"><path d="M4 20 22 12v16z"/><path d="M22 8h26v24H22z"/><path class="barrel" d="M48 6h62a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6H48z"/></svg>`
 }

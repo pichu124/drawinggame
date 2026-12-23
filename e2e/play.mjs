@@ -28,11 +28,13 @@ async function makePhoto(page, what) {
       }
     } else {
       let drawing = d.randomDrawing(3)
-      if (what === 'easy' || what === 'spikes' || what === 'no frame') {
+      if (['easy', 'spikes', 'no frame', 'grown'].includes(what)) {
         const line = (role, pts, width = 13) => ({ color: d.CLASSIC[role], width, pts: pts.map(([x, y]) => ({ x, y })) })
         const strokes = [line('black', [[10, 780], [1190, 780]]), line('blue', [[900, 730]], 50)]
         strokes.push(what === 'no frame' ? line('red', [[140, 100], [140, 200]], 50) : line('red', [[140, 100], [140, 190]], 50))
         if (what !== 'no frame') strokes.push(line('black', [[40, 40], [240, 40], [240, 250], [40, 250], [40, 40]], 9))
+        if (what === 'grown') // every mission at once
+          strokes.push(line('red', [[600, 750], [600, 760]], 40), line('green', [[330, 765], [400, 765]], 30), line('blue', [[620, 200], [620, 205]], 50), line('blue', [[760, 200], [760, 205]], 50), line('black', [[500, 420], [800, 420]]))
         if (what === 'spikes') strokes.push(line('red', [[600, 750], [660, 750]], 40))
         drawing = { w: 1200, h: 849, strokes, truth: [], frame: {} }
       }
@@ -168,6 +170,10 @@ await Promise.all([
     await page.mouse.up()
     must((await page.textContent('#won-tries')) === 'You won on your first try.', 'wrong number of tries')
     await shot('phone-won')
+    must(await noSideScroll(page), 'the win card scrolls sideways')
+    const asked = await page.textContent('#mission-say')
+    await page.click('#other-mission')
+    must((await page.textContent('#mission-say')) !== asked, 'the same mission twice')
     await page.click('#replay')
     must((await page.textContent('#score')) === 'Treasure 0 of 1', 'play again did not reset the treasure')
   }),
@@ -268,6 +274,26 @@ await Promise.all([
     await page.waitForFunction((x) => window.running.peek().x > x + 40, x, { timeout: 5000 })
     await page.mouse.up()
     must(!(await page.locator('.key.down').count()), 'a button is stuck down')
+  }),
+  check('a mission: draw more on the same page, and it is seen', phone, async ({ page, must, shot }) => {
+    const win = async () => {
+      await page.click('#go')
+      await page.waitForTimeout(600)
+      await page.keyboard.down('ArrowRight')
+      await page.waitForSelector('#won:not([hidden])', { timeout: 15000 })
+      await page.keyboard.up('ArrowRight')
+    }
+    await page.setInputFiles('#pick', await makePhoto(page, 'easy'))
+    await page.waitForSelector('#review:not([hidden])')
+    await win()
+    await page.setInputFiles('#snap-more', await makePhoto(page, 'easy'))
+    await page.waitForSelector('#review:not([hidden])')
+    must(/can’t see anything new/.test(await page.textContent('#caption')), await page.textContent('#caption'))
+    await win()
+    await page.setInputFiles('#snap-more', await makePhoto(page, 'grown'))
+    await page.waitForSelector('#review:not([hidden])')
+    must(/I can see it/.test(await page.textContent('#caption')), await page.textContent('#caption'))
+    await shot('mission-seen')
   }),
   check('winning, then quickly starting again, shows no old message', phone, async ({ page, must }) => {
     await page.setInputFiles('#pick', await makePhoto(page, 'easy'))

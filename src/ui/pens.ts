@@ -39,3 +39,9 @@ export function penHtml(p: Pen, tag: 'div' | 'button'): string {
   const attrs = tag === 'button' ? ` type="button" data-ink="${p.ink}" aria-pressed="false"` : ''
   return `<${tag} class="pen ${p.css}"${attrs}><span class="art"><svg viewBox="0 0 26 26" aria-hidden="true">${p.art}</svg></span><span class="txt"><span><b>${p.name}</b> ${p.short}</span></span><span class="cap"></span><span class="tip"></span></${tag}>`
 }
+
+/** A pen held as if writing, in the colour to pick up. */
+export function penIcon(css: string): string {
+  const name = PENS.find((p) => p.css === css)!.name
+  return `<svg class="${css}" viewBox="0 0 120 40" role="img" aria-label="${name} pen"><path d="M4 20 22 12v16z"/><path d="M22 8h26v24H22z"/><path class="barrel" d="M48 6h62a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6H48z"/></svg>`
+}

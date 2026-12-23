@@ -13,7 +13,8 @@ import { askCorners } from './ui/corners'
 import { loadPhoto, toCanvas } from './ui/canvas'
 import { HowTo } from './ui/howto'
 import { drawByHand } from './ui/pencil'
-import { PENS, penHtml } from './ui/pens'
+import { pickMission, type Mission } from './ui/missions'
+import { PENS, penHtml, penIcon } from './ui/pens'
 import { Review } from './ui/review'
 import { setUpLog } from './ui/testlog'
 import { hush, speak } from './ui/voice'
@@ -26,7 +27,9 @@ const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeou
 const review = new Review()
 const howTo = new HowTo()
 /** Kept only while the corners can still be fixed. Never stored, never sent. */
-let photo: { img: Img; quad: Quad | null } | null = null
+let photo: { img: Img; quad: Quad | null; mission?: Mission; before?: Level } | null = null
+/** What to draw next, offered after a win. */
+let mission: Mission | undefined
 let running: Running | null = null
 let backTo: ScreenName = 'home'
 let cheer = 0
@@ -48,7 +51,7 @@ function go(name: ScreenName) {
 
 // ---- photo to level
 
-async function open(file: File | undefined) {
+async function open(file: File | undefined, extra: { mission?: Mission; before?: Level } = {}) {
   if (!file) return
   $('home-error').hidden = true
   let img: Img
@@ -57,7 +60,7 @@ async function open(file: File | undefined) {
   } catch {
     return sorry('That file didn’t open as a picture. Try a JPEG or PNG photo.')
   }
-  photo = { img, quad: null }
+  photo = { img, quad: null, ...extra }
   await read()
 }
 
@@ -83,7 +86,9 @@ async function read(corners?: Quad) {
   current.quad = got.quad
   go('review')
   $('fix-corners').hidden = false
-  review.open(got.level)
+  const { mission: asked, before } = current
+  if (!asked || !before) return review.open(got.level)
+  review.open(got.level, asked.done(before, got.level) ? 'I can see it! Your page got bigger. Now try to win.' : 'I can’t see anything new yet. Is a colour wrong? Tap it. Or just play!')
 }
 
 function fixCorners() {
@@ -92,14 +97,16 @@ function fixCorners() {
   askCorners(photo.img, photo.quad, (q) => void read(q))
 }
 
-for (const id of ['snap', 'snap2', 'pick']) {
+function onPhoto(id: string, then: (file: File | undefined) => void) {
   const input = $(id) as HTMLInputElement
   input.onchange = () => {
     const file = input.files?.[0]
     input.value = '' // so the same picture can be chosen twice
-    void open(file)
+    then(file)
   }
 }
+for (const id of ['snap', 'snap2', 'pick']) onPhoto(id, (file) => void open(file))
+onPhoto('snap-more', (file) => void open(file, { mission, before: review.level }))
 $('fix-corners').onclick = fixCorners
 for (const b of document.querySelectorAll<HTMLElement>('[data-go]')) b.onclick = () => go(b.dataset.go as ScreenName)
 
@@ -228,9 +235,21 @@ function finish(tries: number) {
   $('replay').textContent = learned ? 'See how to draw' : 'Play again'
   $('another').textContent = learned ? 'Play a whole page' : 'Draw another one'
   $('won').hidden = false
-  $('replay').focus()
+  // Only a page made of paper can be drawn on.
+  mission = undefined
+  $('mission').hidden = backTo !== 'review'
+  const next = backTo === 'review' ? newMission() : ''
+  $('won').scrollTop = 0
+  $('won-title').focus()
   if (learned) nextStep('how')
-  speak(`${$('won-title').textContent} ${learned ? $('won-tries').textContent : ''}`)
+  speak(`${$('won-title').textContent} ${learned ? $('won-tries').textContent : next}`)
+}
+
+function newMission() {
+  mission = pickMission(review.level, mission)
+  $('mission-say').textContent = mission.say
+  $('mission-pen').innerHTML = penIcon(mission.pen)
+  return mission.say
 }
 
 /** Light up the step on the first page that comes next. */
@@ -313,6 +332,7 @@ $('learn').onclick = () => {
   void teach(0)
 }
 $('how').onclick = openHowTo
+$('other-mission').onclick = () => speak(newMission())
 const soundButtons = document.querySelectorAll<HTMLElement>('.sound')
 for (const b of soundButtons)
   b.onclick = () => {

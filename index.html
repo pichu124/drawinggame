@@ -98,17 +98,27 @@
       <div class="stage paper">
         <div id="stage"></div>
         <p id="coach" class="coach" role="status" hidden></p>
-        <div id="won" class="won" role="dialog" aria-labelledby="won-title" hidden>
-          <h2 id="won-title">You did it!</h2>
-          <p id="won-tries"></p>
-          <div class="actions"><button id="replay" class="btn">Play again</button><button id="another" class="btn plain">Draw another one</button></div>
-        </div>
       </div>
       <div class="pad move" id="move">
         <button id="left" class="key" aria-label="Left"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8" /></svg></button>
         <button id="right" class="key" aria-label="Right"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8" /></svg></button>
       </div>
       <div class="pad hop"><button id="jump" class="key" aria-label="Jump"><svg viewBox="0 0 24 24"><path d="M4 15 12 7l8 8" /></svg></button></div>
+      <div id="won" class="won" role="dialog" aria-labelledby="won-title" hidden>
+        <div class="card">
+          <h2 id="won-title" tabindex="-1">You did it!</h2>
+          <p id="won-tries"></p>
+          <div id="mission" class="mission">
+            <span id="mission-pen"></span>
+            <p id="mission-say"></p>
+            <div class="actions">
+              <label class="btn big"><input type="file" id="snap-more" accept="image/*" capture="environment" />I drew it! Take a photo</label>
+              <button id="other-mission" class="btn plain">Something else</button>
+            </div>
+          </div>
+          <div class="actions"><button id="replay" class="btn">Play again</button><button id="another" class="btn plain">Draw another one</button></div>
+        </div>
+      </div>
     </main>
 
     <main id="test-log" class="screen log" hidden>
