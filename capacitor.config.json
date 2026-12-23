@@ -4,6 +4,6 @@
   "webDir": "dist",
   "backgroundColor": "#ffc42e",
   "plugins": {
-    "SystemBars": { "hidden": true }
+    "SystemBars": { "hidden": true, "insetsHandling": "native" }
   }
 }
