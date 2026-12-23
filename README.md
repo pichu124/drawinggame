@@ -69,10 +69,11 @@ Cùng một bản web, gói bằng Capacitor trong thư mục `android`. Cần J
 
 Tệp ra ở `android/app/build/outputs/apk/debug/app-debug.apk`, cài được trên Android 8 trở lên.
 
-- **Không xin quyền nào, kể cả Internet**, nên tranh không thể rời khỏi máy. Ảnh do app máy ảnh của điện thoại chụp; tệp ảnh bị xóa ngay khi game đọc xong.
+- **Trang game bị chặn mạng hoàn toàn**, nên tranh không thể rời khỏi máy. Quyền Internet chỉ để `Updater.java` tải bản mới. Ảnh do app máy ảnh của điện thoại chụp; tệp ảnh bị xóa ngay khi game đọc xong.
 - `Phone.java` và `src/ui/phone.ts` lo những việc trang web trong app không tự làm được: đọc to bằng giọng có sẵn trong máy, cất phim vào `Movies/Page Jumper` (Android 10 trở lên), xóa ảnh, nút quay lại.
 - `node e2e/phone.mjs` cài app lên máy ảo hoặc điện thoại đang bật gỡ lỗi rồi tự chơi: camera, giọng đọc, chơi, lưu phim, xoay máy, nút quay lại. GitHub Actions chạy việc này trên Android 14 và 16 mỗi khi code đổi; ảnh màn hình và tệp cài nằm ở mục Artifacts của lượt chạy.
-- Bản này ký bằng khóa thử của từng máy build. Cài bản build ở máy khác thì phải gỡ bản cũ trước. Lên store cần khóa riêng và mã app khác.
+- **Tự cập nhật.** Mỗi lần code đổi trên nhánh chính và hai máy ảo đều chơi qua, GitHub Actions ký app rồi đăng vào Releases. App đã cài thấy bản mới thì tự tải về. Lần đầu người lớn bấm đồng ý; từ đó, trên Android 12 trở lên, app tự thay bản mới lúc đang ở trang đầu và không ai nhìn. Cần secret `TRIAL_KEY` (tệp khóa ký, dạng base64) trong Settings → Secrets and variables → Actions. Mất khóa này thì phải gỡ app cài lại. Bài thử: `e2e/update.mjs`. Bản lên Google Play phải bỏ `Updater`.
+- Bản tự build không có khóa đó thì ký bằng khóa thử của máy build, không tự cập nhật, và phải gỡ bản cũ trước khi cài. Lên store cần khóa riêng và mã app khác.
 
 ## Mã nguồn
 

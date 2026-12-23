@@ -33,6 +33,8 @@ import java.util.Set;
 public class Phone extends Plugin {
 
     private TextToSpeech tts;
+    private Updater updater;
+    private boolean seen = true;
     private boolean asked;
     private boolean ready;
     private boolean started;
@@ -45,6 +47,8 @@ public class Phone extends Plugin {
     public void load() {
         wipePhotos();
         film().delete();
+        updater = new Updater(getContext(), () -> later.post(() -> getBridge().triggerWindowJSEvent("phoneupdate")));
+        updater.check();
         tts = new TextToSpeech(getContext(), (status) -> later.post(() -> {
             started = status == TextToSpeech.SUCCESS;
             choose(0);
@@ -187,6 +191,39 @@ public class Phone extends Plugin {
         File folder = getContext().getExternalFilesDir(Environment.DIRECTORY_PICTURES);
         File[] photos = folder == null ? null : folder.listFiles();
         if (photos != null) for (File photo : photos) photo.delete();
+    }
+
+    @PluginMethod
+    public void update(PluginCall call) {
+        call.resolve(new JSObject().put("version", BuildConfig.VERSION_NAME).put("ready", updater.needsTap()).put("failed", updater.hasFailed()));
+    }
+
+    @PluginMethod
+    public void installUpdate(PluginCall call) {
+        updater.install(false);
+        call.resolve();
+    }
+
+    /** Out of sight and with nothing to lose is the time to renew the app: Android closes it to do so. */
+    private final Runnable renew = () -> {
+        if (!updater.canBeQuiet()) return;
+        getBridge().getWebView().evaluateJavascript("!!(window.nothingToLose && window.nothingToLose())", (yes) -> {
+            if ("true".equals(yes) && !seen) updater.install(true);
+        });
+    };
+
+    @Override
+    protected void handleOnStart() {
+        seen = true;
+        later.removeCallbacks(renew);
+        updater.check();
+    }
+
+    @Override
+    protected void handleOnStop() {
+        seen = false;
+        // Not at once: people often come straight back.
+        later.postDelayed(renew, 5000);
     }
 
     @Override

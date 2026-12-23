@@ -71,6 +71,8 @@ function pretendPhone() {
     speak: async ({ text }) => void log.said.push(text),
     hush: async () => void log.hushed++,
     forgetPhoto: async () => void log.forgot++,
+    update: async () => ({ version: '0.3', ready: !!window.phoneNewer, failed: !!window.phoneRefused }),
+    installUpdate: async () => void (log.installed = true),
     film: async ({ data, first }) => {
       if (first) log.bytes = []
       log.pieces++
@@ -418,7 +420,7 @@ await Promise.all([
     must(await page.isHidden('#pages'), 'one page should be left')
     must(await page.isVisible('#new-photo'), 'New photo should be back')
   }),
-  check('in the Android app: voice, camera file, film and back button', { ...wide, phone: true }, async ({ page, must }) => {
+  check('in the Android app: voice, camera file, film and back button', { ...wide, phone: true }, async ({ page, must, shot }) => {
     const log = () => page.evaluate(() => ({ ...window.phoneLog, bytes: window.phoneLog.bytes.length }))
     const back = () => page.evaluate(() => window.goBack())
     const on = () => page.evaluate(() => document.querySelector('.screen:not([hidden])').id)
@@ -426,6 +428,20 @@ await Promise.all([
     await page.evaluate(() => { window.phoneReady = true; window.dispatchEvent(new Event('phonevoice')) })
     await page.waitForFunction(() => !document.documentElement.classList.contains('no-voice'))
     must(!(await back()), 'the first page has nowhere to go back to')
+    const renew = () => page.evaluate(() => window.nothingToLose())
+    must((await page.isHidden('#update')) && (await page.textContent('#version')) === 'Version 0.3', 'an update out of nowhere')
+    await page.evaluate(() => { window.phoneNewer = true; window.dispatchEvent(new Event('phoneupdate')) })
+    await page.waitForSelector('#update:not([hidden])')
+    await shot('update')
+    await page.click('#update-go')
+    must((await log()).installed && /Say yes/.test(await page.textContent('#update-say')), 'the update button did nothing')
+    await page.evaluate(() => { window.phoneRefused = true; window.dispatchEvent(new Event('phoneupdate')) })
+    await page.waitForFunction(() => /could not/.test(document.querySelector('#update-say').textContent))
+    must(await renew(), 'the first page has nothing to lose')
+    await page.evaluate(() => document.querySelector('#snap').dispatchEvent(new Event('click')))
+    must(!(await renew()), 'it would close while the camera is open')
+    await page.evaluate(() => document.querySelector('#snap').dispatchEvent(new Event('cancel')))
+    must(await renew(), 'it waits for ever after the camera was left')
     await page.click('#how')
     must((await log()).said.length > 0, 'nothing was read aloud')
     must((await back()) && (await on()) === 'home', 'back from how to draw')
@@ -433,6 +449,7 @@ await Promise.all([
     await page.waitForSelector('#review:not([hidden])')
     must((await log()).forgot === 1, 'the camera file was left behind')
     must(!(await back()) && (await on()) === 'review', 'a stray swipe threw the drawing away')
+    must(!(await renew()), 'it would close with a drawing open')
     await page.click('#go')
     await page.waitForFunction(() => window.running?.peek()?.status === 'play')
     must((await back()) && (await on()) === 'review', 'back from the game')

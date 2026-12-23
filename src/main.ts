@@ -14,7 +14,7 @@ import { askCorners } from './ui/corners'
 import { loadPhoto, toCanvas } from './ui/canvas'
 import { canFilm, Film, readyToSave, saveFilm } from './ui/film'
 import { HowTo } from './ui/howto'
-import { forgetPhoto } from './ui/phone'
+import { forgetPhoto, watchForUpdates } from './ui/phone'
 import { drawByHand } from './ui/pencil'
 import { pickMission, type Mission } from './ui/missions'
 import { PENS, penHtml, penIcon } from './ui/pens'
@@ -600,6 +600,14 @@ drawByHand($('sample-art') as HTMLCanvasElement, sampleDrawing().strokes, 2400)
   else return false
   return true
 }
+/** True on the first page, unless a picture is just being chosen: then the app may be renewed out of sight. */
+let choosing = false
+for (const input of document.querySelectorAll<HTMLInputElement>('input[type=file]')) {
+  input.addEventListener('click', () => (choosing = true))
+  for (const done of ['change', 'cancel']) input.addEventListener(done, () => (choosing = false))
+}
+;(window as { nothingToLose?: () => boolean }).nothingToLose = () => !choosing && !$('home').hidden
+watchForUpdates()
 $('sample').onclick = () => void playSample()
 
 setUpLog((level) => start(level, 'test-log'))

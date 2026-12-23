@@ -1,8 +1,9 @@
 name: Android app
-# Builds the trial app and plays it on an Android emulator.
+# Builds the trial app, plays it on an Android emulator and, if that goes well, releases it.
+# Installed apps then find the release and renew themselves.
 on:
   push:
-    paths: ['android/**', 'src/**', 'index.html', 'package*.json', 'capacitor.config.json', 'e2e/phone.mjs', '.github/workflows/android.yml']
+    paths: ['android/**', 'src/**', 'index.html', 'package*.json', 'capacitor.config.json', 'e2e/phone.mjs', 'e2e/update.mjs', 'e2e/device.mjs', '.github/workflows/android.yml']
   workflow_dispatch:
 
 permissions:
@@ -24,6 +25,13 @@ jobs:
         with: { distribution: temurin, java-version: 21, cache: gradle }
       - run: npm ci
       - run: npm run android
+      - name: Build three versions that renew themselves from the test
+        run: |
+          mkdir -p e2e/out/update && cp android/app/build/outputs/apk/debug/app-debug.apk e2e/out/update/app.apk
+          for n in 3 4 5; do
+            (cd android && APP_BUILD=$n APP_UPDATE_URL=http://10.0.2.2:8123/update.json ./gradlew -q :app:assembleDebug)
+            cp android/app/build/outputs/apk/debug/app-debug.apk e2e/out/update/$n.apk
+          done
       - name: Let the emulator use the hardware
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -40,11 +48,49 @@ jobs:
           ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated
           disable-animations: false
-          script: node e2e/phone.mjs
+          script: |
+            APK=e2e/out/update/app.apk node e2e/phone.mjs
+            node e2e/update.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: android-${{ matrix.api }}
           path: |
             e2e/out/phone
-            android/app/build/outputs/apk/debug/app-debug.apk
+            e2e/out/update/app.apk
+
+  release:
+    needs: play
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      # The key every trial version is signed with. Android takes an update only if it matches.
+      TRIAL_KEY: ${{ secrets.TRIAL_KEY }}
+      GH_TOKEN: ${{ github.token }}
+      APP_BUILD: ${{ github.run_number }}
+    steps:
+      - name: Is there a key?
+        id: key
+        run: |
+          if [ -n "$TRIAL_KEY" ]; then echo "there=yes" >> "$GITHUB_OUTPUT"
+          else echo "::warning title=not released::Add the repository secret TRIAL_KEY to release new versions."; fi
+      - uses: actions/checkout@v5
+        if: steps.key.outputs.there
+      - uses: actions/setup-node@v5
+        if: steps.key.outputs.there
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v5
+        if: steps.key.outputs.there
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - name: Build, sign and release
+        if: steps.key.outputs.there
+        run: |
+          export TRIAL_KEY_FILE="$RUNNER_TEMP/trial.p12"
+          echo "$TRIAL_KEY" | base64 -d > "$TRIAL_KEY_FILE"
+          npm ci
+          npm run android
+          rm "$TRIAL_KEY_FILE"
+          node e2e/release.mjs

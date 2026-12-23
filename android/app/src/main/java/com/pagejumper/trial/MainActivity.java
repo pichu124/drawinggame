@@ -21,6 +21,8 @@ public class MainActivity extends BridgeActivity {
             window.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             getWindow().setAttributes(window);
         }
+        // The app may use the internet to fetch new versions. The page, which holds the drawings, may not.
+        if (getBridge() != null) getBridge().getWebView().getSettings().setBlockNetworkLoads(true);
         if (getBridge() != null) getBridge().addWebViewListener(new WebViewListener() {
             // A phone short of memory may stop the page, most likely while the camera is open.
             // Start it afresh: without this the whole app would close.

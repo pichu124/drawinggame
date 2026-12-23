@@ -1,94 +1,9 @@
 // Plays the installed Android app on an emulator or a phone in debugging mode:
 //   npm run android && node e2e/phone.mjs
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
+import { APP, adb, bad, check, focus, here, must, on, out, page, pickPhoto, place, screen, sh, shot, tap, until, wait } from './device.mjs'
 
-const APP = 'com.pagejumper.trial'
-const here = new URL('.', import.meta.url).pathname
-const out = `${here}out/phone/`
-mkdirSync(out, { recursive: true })
-
-const adb = (...args) => execFileSync('adb', args, { maxBuffer: 1 << 28, timeout: 90000 })
-const sh = (cmd) => {
-  try {
-    return adb('shell', cmd).toString().trim()
-  } catch (e) {
-    // The emulator itself sometimes dies. That says nothing about the app, so say so and stop.
-    if (e.code === 'ETIMEDOUT' || /device .*(not found|offline)|no devices/.test(String(e.stderr))) {
-      console.log(`::error title=FAIL::the emulator is gone, so the rest was not tried (${cmd.slice(0, 60)})`)
-      process.exit(2)
-    }
-    return String(e.stdout ?? '').trim()
-  }
-}
-const wait = (ms) => new Promise((r) => setTimeout(r, ms))
-const shot = (name) => writeFileSync(`${out}${name}.png`, adb('exec-out', 'screencap', '-p'))
-
-/** Runs something in the app's page. */
-async function page(expression) {
-  adb('forward', 'tcp:9333', `localabstract:webview_devtools_remote_${sh(`pidof ${APP}`)}`)
-  const list = await (await fetch('http://127.0.0.1:9333/json', { signal: AbortSignal.timeout(15000) })).json()
-  const ws = new WebSocket(list.find((p) => p.type === 'page').webSocketDebuggerUrl)
-  try {
-    return await new Promise((done, fail) => {
-      setTimeout(() => fail(new Error('the page did not answer')), 20000).unref()
-      ws.onerror = ws.onclose = () => fail(new Error('lost the page'))
-      ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: `(async () => (${expression}))()`, awaitPromise: true, returnByValue: true, userGesture: true } }))
-      ws.onmessage = (e) => {
-        const { result } = JSON.parse(e.data)
-        if (result?.exceptionDetails) fail(new Error(result.exceptionDetails.exception?.description ?? 'error in the page'))
-        else done(result?.result?.value)
-      }
-    })
-  } finally {
-    ws.onclose = null
-    ws.close()
-  }
-}
-
-async function until(what, ask, ms = 30000) {
-  const end = Date.now() + ms
-  let last
-  while (Date.now() < end) {
-    try {
-      last = await ask()
-      if (last) return last
-    } catch (e) {
-      last = e.message
-    }
-    await wait(400)
-  }
-  throw new Error(`${what}: never happened (last: ${JSON.stringify(last)})`)
-}
-const on = () => page(`document.querySelector('.screen:not([hidden])').id`)
-const screen = (id, ms) => until(`screen ${id}`, async () => (await on()) === id, ms)
-const focus = () => sh('dumpsys window | grep mCurrentFocus')
-const must = (ok, what) => { if (!ok) throw new Error(what) }
-
-/** Where a thing is on the glass, in real pixels. */
-async function place(sel) {
-  const r = await page(`(() => { const e = document.querySelector('${sel}'); const t = e.matches('input') ? e.closest('label') : e; t.scrollIntoView({ block: 'center' }); const b = t.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, dpr: devicePixelRatio, w: innerWidth, h: innerHeight, seen: b.width > 0 && b.left >= -1 && b.right <= innerWidth + 1 } })()`)
-  must(r.seen, `${sel} is not on the screen: ${JSON.stringify(r)}`)
-  const [, W, H] = sh('dumpsys window displays | grep -o "cur=[0-9]*x[0-9]*" | head -1').match(/cur=(\d+)x(\d+)/).map(Number)
-  // Whatever Android keeps for its bars or a camera hole is above and to the left.
-  const spare = { x: W - r.w * r.dpr, y: H - r.h * r.dpr }
-  return { x: Math.round(r.x * r.dpr + Math.max(0, spare.x)), y: Math.round(r.y * r.dpr + Math.max(0, spare.y)) }
-}
-const tap = async (sel) => { const p = await place(sel); sh(`input tap ${p.x} ${p.y}`) }
-
-let bad = 0
-async function check(name, fn) {
-  try {
-    const say = await fn()
-    console.log(`::notice title=ok::${name}${say ? ` - ${say}` : ''}`)
-  } catch (e) {
-    bad++
-    console.log(`::error title=FAIL::${name} - ${e.message.replace(/\n/g, ' ')}`)
-    try { shot(`fail-${bad}`) } catch { /* nothing to see */ }
-  }
-}
-
-adb('install', '-r', `${here}../android/app/build/outputs/apk/debug/app-debug.apk`)
+adb('install', '-r', process.env.APK ?? `${here}../android/app/build/outputs/apk/debug/app-debug.apk`)
 sh('settings put secure immersive_mode_confirmations confirmed; settings put system screen_off_timeout 1800000; logcat -c')
 
 await check('opens', async () => {
@@ -102,9 +17,13 @@ await check('opens', async () => {
   return JSON.stringify(about)
 })
 
-await check('asks for no permission, not even the internet', async () => {
-  const asks = sh(`dumpsys package ${APP}`).match(/android\.permission\.\w+/g) ?? []
-  must(!asks.includes('android.permission.INTERNET') && !asks.includes('android.permission.CAMERA'), asks.join())
+await check('asks for nothing but updating itself, and the page is off the network', async () => {
+  const asks = [...new Set(sh(`dumpsys package ${APP}`).match(/android\.permission\.\w+/g) ?? [])].map((p) => p.slice(19))
+  const fine = ['INTERNET', 'REQUEST_INSTALL_PACKAGES', 'UPDATE_PACKAGES_WITHOUT_USER_ACTION', 'DUMP']
+  must(asks.every((p) => fine.includes(p)), asks.join())
+  const got = await page(`new Promise((done) => { const i = new Image(); i.onload = () => done('loaded'); i.onerror = () => done('blocked'); i.src = 'https://github.githubassets.com/favicons/favicon.png'; setTimeout(() => done('no answer'), 15000) })`)
+  must(got === 'blocked', `a picture from the internet: ${got}`)
+  return asks.join()
 })
 
 await check('has a voice', async () => {
@@ -155,8 +74,7 @@ await check('the camera opens, and its picture comes back and is wiped', async (
 await check('a drawing becomes a game, won by touch', async () => {
   sh(`am force-stop ${APP}; am start -W -n ${APP}/.MainActivity`)
   await screen('home', 60000)
-  const b64 = readFileSync(`${here}easy.jpg`).toString('base64')
-  await page(`(() => { const bytes = Uint8Array.from(atob('${b64}'), (c) => c.charCodeAt(0)); const t = new DataTransfer(); t.items.add(new File([bytes], 'e.jpg', { type: 'image/jpeg' })); const i = document.querySelector('#pick'); i.files = t.files; i.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+  await pickPhoto()
   await screen('review', 40000)
   await wait(800)
   shot('3-review')

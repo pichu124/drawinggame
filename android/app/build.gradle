@@ -1,21 +1,47 @@
 apply plugin: 'com.android.application'
 
+// GitHub Actions sets these. Without the trial key a build cannot replace a released one, so it does not look for updates.
+def build = System.getenv('APP_BUILD') ?: '3'
+def trialKey = System.getenv('TRIAL_KEY_FILE')
+def updateUrl = System.getenv('APP_UPDATE_URL') ?: (trialKey ? 'https://github.com/pichu124/drawinggame/releases/latest/download/update.json' : '')
+
 android {
+    buildFeatures {
+        buildConfig = true
+    }
     namespace = "com.pagejumper.trial"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "com.pagejumper.trial"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 2
-        versionName "0.2"
+        versionCode build.toInteger()
+        versionName "0." + build
+        buildConfigField 'String', 'UPDATE_URL', '"' + updateUrl + '"'
+        // Only the emulator check fetches from a plain address, its own computer.
+        manifestPlaceholders = [cleartext: updateUrl.startsWith('http://') ? 'true' : 'false']
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    if (trialKey) {
+        signingConfigs {
+            trial {
+                storeFile file(trialKey)
+                storeType 'PKCS12'
+                // The file is the secret, not these words.
+                storePassword 'android'
+                keyAlias 'androiddebugkey'
+                keyPassword 'android'
+            }
+        }
+    }
     buildTypes {
+        debug {
+            if (trialKey) signingConfig signingConfigs.trial
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
