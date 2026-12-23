@@ -14,6 +14,8 @@ export class Review {
   private lit: Ink = NONE
   private heroBox: Rect | undefined
   private picking = false
+  private guest = false
+  private last = true
   private tapped: { x: number; y: number } | null = null
   private timers: number[] = []
 
@@ -37,7 +39,8 @@ export class Review {
     $('turn').onclick = () => {
       this.heroBox = undefined
       this.rebuild(turnInk(this.level.ink))
-      this.pick(!this.level.hero)
+      this.art.scrollIntoView({ block: 'nearest' })
+      this.pick(!this.level.hero && !this.guest)
     }
     $('pick-hero').onclick = () => this.pick(!this.picking)
 
@@ -76,15 +79,17 @@ export class Review {
     this.art.onpointercancel = () => (from = null)
   }
 
-  /** `note` is said in place of the tour of the colours. */
-  open(level: Level, note = '') {
+  /** `note` is said in place of the tour of the colours. `guest`: the hero comes from an earlier page. */
+  open(level: Level, { note = '', guest = false, last = true } = {}) {
     this.level = level
-    this.heroBox = undefined
+    this.guest = guest
+    this.last = last
+    this.heroBox = level.picked
     this.picking = false
     $('caption').textContent = ''
     this.pick(false)
     this.closeChange()
-    if (!level.hero) {
+    if (!level.hero && !guest) {
       this.light(NONE)
       this.pick(true)
       return
@@ -112,7 +117,7 @@ export class Review {
   private rest() {
     this.light(NONE)
     this.say(
-      this.count(4) ? 'Ready? Tap a shape first if its colour is wrong.' : 'Nobody can win yet. Tap a shape to turn it into blue treasure.',
+      this.count(4) || !this.last ? 'Ready? Tap a shape first if its colour is wrong.' : 'Nobody can win yet. Tap a shape to turn it into blue treasure.',
     )
   }
 
@@ -125,6 +130,7 @@ export class Review {
     if (on) this.say(this.level.hero ? 'Drag a box around the hero.' : 'Which one is the hero? Drag a box around it.')
     this.lit = NONE
     if (this.level) this.paint()
+    if (on) this.art.scrollIntoView({ block: 'nearest' }) // the button may be far below it
     if (!on && this.level?.hero) this.say('Ready? Tap a shape first if its colour is wrong.')
   }
 

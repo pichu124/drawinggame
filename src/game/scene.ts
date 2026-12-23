@@ -1,5 +1,5 @@
 import { AUTO, Game, Scale, Scene, type GameObjects } from 'phaser'
-import { background, type Level, type Thing } from '../vision/level'
+import { background, type Cutout, type Level, type Thing } from '../vision/level'
 import { toCanvas } from '../ui/canvas'
 import { DT, hop, makeWorld, shift, start, step, type Event, type Input, type State, type World } from './physics'
 import { play } from './sound'
@@ -36,6 +36,12 @@ export interface Setup {
   still?: boolean
   /** Somebody else can tap monsters to make them hop. */
   twoPlayers?: boolean
+  /** The hero of the page before, for a page without one. */
+  hero?: Cutout | null
+  /** The page ends at its right side. */
+  exit?: boolean
+  /** Another page follows, so there is no party yet. */
+  more?: boolean
 }
 
 /** Play a level inside `parent`. `input` is read on every tick. */
@@ -103,7 +109,8 @@ class PageScene extends Scene {
         .image(t.box.x + t.box.w / 2, t.box.y + (low ? t.box.h : t.box.h / 2), `thing${i}`)
         .setOrigin(0.5, low ? 1 : 0.5)
     })
-    this.textures.addCanvas('hero', level.hero ? toCanvas(level.hero.sprite) : stickFigure())
+    const who = level.hero ?? this.setup.hero
+    this.textures.addCanvas('hero', who ? toCanvas(who.sprite) : stickFigure())
     this.hero = this.add.image(0, 0, 'hero').setOrigin(0.5, 1).setDisplaySize(world.hero.w, world.hero.h)
 
     const dot = document.createElement('canvas')
@@ -225,6 +232,14 @@ class PageScene extends Scene {
     const { state: s, world } = this
     this.searching += dt
     const best = this.nearest('treasure').i
+    this.arrow.setRotation(0)
+    if (world.exit && best < 0 && s.status === 'play') {
+      // Everything is found: the way on is to the right.
+      const nod = this.calm ? 0 : Math.abs(Math.sin(this.clock * 4)) * 18
+      this.arrow.setVisible(true).setFlipY(false).setRotation(-Math.PI / 2)
+      this.arrow.setPosition(world.w - 26 - nod, Math.min(world.h - 60, Math.max(60, s.y - world.tall / 2)))
+      return
+    }
     const show = best >= 0 && s.status === 'play' && (this.searching < 5 || this.searching > 12)
     this.arrow.setVisible(show)
     if (!show) return
@@ -264,7 +279,13 @@ class PageScene extends Scene {
       this.splash(a.x, a.y, PEN.blue, 12)
       this.tweens.add({ targets: a, scale: 1.6, alpha: 0, y: a.y - 50, duration: 260, ease: 'Quad.easeOut', onComplete: () => a.setVisible(false) })
       this.report()
+    } else if (e.type === 'open') {
+      play('open')
     } else if (e.type === 'won') {
+      if (this.setup.more) {
+        play('bounce')
+        return this.report()
+      }
       play('won')
       if (!this.calm)
         for (const [i, c] of [PEN.red, PEN.green, PEN.blue, PEN.black].entries())

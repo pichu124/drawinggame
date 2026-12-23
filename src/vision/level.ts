@@ -28,6 +28,8 @@ export interface Level {
   hero: Cutout | null
   frame: Rect | null
   things: Thing[]
+  /** The box someone drew around the hero by hand, if they did. */
+  picked?: Rect
 }
 
 export const CELL = 6
@@ -132,7 +134,7 @@ export function buildLevel(ink: InkPage, { heroBox, turn = true }: { heroBox?: R
 
   const cols = Math.ceil(w / CELL)
   const rows = Math.ceil(h / CELL)
-  return { ink, w, h, cell: CELL, cols, rows, solid: grid(blackMask, w, h, cols, rows), hero, frame, things }
+  return { ink, w, h, cell: CELL, cols, rows, solid: grid(blackMask, w, h, cols, rows), hero, frame, things, picked: heroBox }
 }
 
 /** The page with everything that moves lifted off it. The empty frame stays, faintly. */

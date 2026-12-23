@@ -27,12 +27,25 @@ const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeou
 const review = new Review()
 const howTo = new HowTo()
 /** Kept only while the corners can still be fixed. Never stored, never sent. */
-let photo: { img: Img; quad: Quad | null; mission?: Mission; before?: Level } | null = null
+let photo: ({ img: Img; quad: Quad | null } & Purpose) | null = null
+/** What a photo is for. Without a `page` it starts a new book. */
+interface Purpose {
+  page?: number
+  mission?: Mission
+  before?: Level
+}
+/** Pages that are played one after the other, and which of them is being looked at. */
+let book: Level[] = []
+let at = 0
+const MOST_PAGES = 6
 /** What to draw next, offered after a win. */
 let mission: Mission | undefined
 let running: Running | null = null
-/** The page being played. */
-let current: Level | null = null
+/** The pages being played, and which one we are on. */
+let pages: Level[] = []
+let pageAt = 0
+/** Lives lost on the pages before this one. */
+let lostBefore = 0
 let backTo: ScreenName = 'home'
 let cheer = 0
 
@@ -53,20 +66,24 @@ function go(name: ScreenName) {
 
 // ---- photo to level
 
-async function open(file: File | undefined, extra: { mission?: Mission; before?: Level } = {}) {
+async function open(file: File | undefined, purpose: Purpose = {}) {
   if (!file) return
   $('home-error').hidden = true
   let img: Img
   try {
     img = await loadPhoto(file)
   } catch {
-    return sorry('That file didn’t open as a picture. Try a JPEG or PNG photo.')
+    return sorry('That file didn’t open as a picture. Try a JPEG or PNG photo.', purpose)
   }
-  photo = { img, quad: null, ...extra }
+  photo = { img, quad: null, ...purpose }
   await read()
 }
 
-function sorry(text: string) {
+function sorry(text: string, purpose: Purpose) {
+  if (purpose.page !== undefined) {
+    go('review')
+    return review.tell(text)
+  }
   go('home')
   $('home-error').textContent = text
   $('home-error').hidden = false
@@ -79,18 +96,59 @@ async function read(corners?: Quad) {
   art.width = 480
   art.height = Math.round((480 * photo.img.h) / photo.img.w)
   art.getContext('2d')!.drawImage(small, 0, 0, art.width, art.height)
-  const current = photo
+  const mine = photo
   go('work')
   await nextFrame()
-  if (photo !== current) return
-  const got = scan(current.img, corners)
+  if (photo !== mine) return
+  const got = scan(mine.img, corners)
   if (!got) return fixCorners()
-  current.quad = got.quad
-  go('review')
+  mine.quad = got.quad
+  if (mine.page === undefined) book = []
+  at = mine.page ?? 0
+  book[at] = got.level
+  const { mission: asked, before } = mine
+  showPage(
+    asked && before
+      ? asked.done(before, got.level)
+        ? 'I can see it! Your page got bigger. Now try to win.'
+        : 'I can’t see anything new yet. Is a colour wrong? Tap it. Or just play!'
+      : at
+        ? got.level.hero
+          ? `Page ${at + 1} has a hero of its own!`
+          : `This is page ${at + 1}. Your hero walks in from page ${at}.`
+        : '',
+  )
   $('fix-corners').hidden = false
-  const { mission: asked, before } = current
-  if (!asked || !before) return review.open(got.level)
-  review.open(got.level, asked.done(before, got.level) ? 'I can see it! Your page got bigger. Now try to win.' : 'I can’t see anything new yet. Is a colour wrong? Tap it. Or just play!')
+}
+
+/** Put the page at `at` on the review screen. */
+function showPage(note = '') {
+  go('review')
+  const many = book.length > 1
+  review.open(book[at], { note, guest: at > 0, last: at === book.length - 1 })
+  $('fix-corners').hidden = true
+  $('add-page').hidden = book.length >= MOST_PAGES
+  $('drop-page').hidden = !many
+  $('new-photo').hidden = many
+  $('pages').hidden = !many
+  $('pages').replaceChildren(
+    ...book.map((_, i) => {
+      const b = document.createElement('button')
+      b.textContent = `Page ${i + 1}`
+      b.setAttribute('aria-pressed', String(i === at))
+      b.onclick = () => {
+        keep()
+        at = i
+        showPage(`This is page ${i + 1}.`)
+      }
+      return b
+    }),
+  )
+}
+
+/** Corrections make a new level, so put it back in the book. */
+function keep() {
+  if (book.length) book[at] = review.level
 }
 
 function fixCorners() {
@@ -108,7 +166,20 @@ function onPhoto(id: string, then: (file: File | undefined) => void) {
   }
 }
 for (const id of ['snap', 'snap2', 'pick']) onPhoto(id, (file) => void open(file))
-onPhoto('snap-more', (file) => void open(file, { mission, before: review.level }))
+onPhoto('snap-more', (file) => void open(file, { page: at, mission, before: book[at] }))
+onPhoto('snap-page', (file) => {
+  keep()
+  void open(file, { page: book.length })
+})
+$('drop-page').onclick = () => {
+  book.splice(at, 1)
+  at = Math.min(at, book.length - 1)
+  showPage(`This is page ${at + 1} now.`)
+}
+$('corners-back').onclick = () => {
+  if (photo?.page === undefined) go('home')
+  else showPage()
+}
 $('fix-corners').onclick = fixCorners
 for (const b of document.querySelectorAll<HTMLElement>('[data-go]')) b.onclick = () => go(b.dataset.go as ScreenName)
 
@@ -188,27 +259,43 @@ async function teach(n: number) {
   start(readDrawing(LESSONS[n].drawing()), 'home', { asLesson: n })
 }
 
-function start(level: Level, back: ScreenName, { asLesson = -1, two = false } = {}) {
+function start(what: Level | Level[], back: ScreenName, { asLesson = -1, two = false } = {}) {
   wakeSound()
-  running?.stop()
+  pages = Array.isArray(what) ? [...what] : [what]
   backTo = back
   go('play')
   photo = null // the drawing is all we need from here on
   lesson = asLesson
   twoPlayers = two
-  current = level
+  lostBefore = 0
+  playPage(0)
+  const l = LESSONS[lesson]
+  if (l) coach(l.say, l.keys)
+  else nextTip()
+}
+
+function playPage(n: number) {
+  running?.stop()
+  pageAt = n
+  const level = pages[n]
+  const more = n + 1 < pages.length
   $('won').hidden = true
   $('play').style.setProperty('--ar', String(level.w / level.h))
+  // Turn the page.
+  const sheet = $('stage').parentElement!
+  sheet.classList.remove('turn')
+  void sheet.offsetWidth
+  sheet.classList.toggle('turn', n > 0)
   running = playLevel($('stage'), level, input, {
     still: lesson >= 0,
     twoPlayers,
+    hero: pages.slice(0, n).reverse().find((p) => p.hero)?.hero,
+    exit: more || (pages.length > 1 && !level.things.some((t) => t.kind === 'treasure')),
+    more,
     onReport: (r) => {
       const l = LESSONS[lesson]
-      $('score').textContent = l
-        ? `Lesson ${lesson + 1} of ${LESSONS.length}`
-        : r.total
-          ? `Treasure ${r.collected} of ${r.total}`
-          : 'No treasure on this page'
+      const found = r.total ? `Treasure ${r.collected} of ${r.total}` : 'No treasure on this page'
+      $('score').textContent = l ? `Lesson ${lesson + 1} of ${LESSONS.length}` : pages.length > 1 ? `Page ${n + 1} of ${pages.length}. ${found}` : found
       if (!r.won) return
       clearTimeout(cheer) // the last treasure reports twice: collected, then won
       if (l && lesson + 1 < LESSONS.length) {
@@ -216,16 +303,20 @@ function start(level: Level, back: ScreenName, { asLesson = -1, two = false } = 
         cheer = window.setTimeout(() => void teach(lesson + 1), 1300)
         return
       }
+      if (more) {
+        coach('')
+        lostBefore += r.tries - 1
+        cheer = window.setTimeout(() => playPage(n + 1), 250)
+        return
+      }
       coach('')
-      cheer = window.setTimeout(() => finish(r.tries), 2100) // time for the page to dance
+      cheer = window.setTimeout(() => finish(lostBefore + r.tries), 2100) // time for the page to dance
     },
     onEvent: (e) => {
       if (e.type === 'lost') lost(e.how)
+      if (e.type === 'open') coach('You found it all! Run to the next page!', ['right'])
     },
   })
-  const l = LESSONS[lesson]
-  if (l) coach(l.say, l.keys)
-  else nextTip()
   if (import.meta.env.DEV) Object.assign(window, { running })
 }
 
@@ -244,7 +335,7 @@ function finish(tries: number) {
   // Only a page made of paper can be drawn on.
   mission = undefined
   $('mission').hidden = backTo !== 'review'
-  $('two-again').hidden = learned || !hasMonster(current!)
+  $('two-again').hidden = learned || !pages.some(hasMonster)
   $('two-again').textContent = twoPlayers ? 'One player' : 'Two players'
   const next = backTo === 'review' ? newMission() : ''
   $('won').scrollTop = 0
@@ -254,8 +345,8 @@ function finish(tries: number) {
 }
 
 function newMission() {
-  mission = pickMission(review.level, mission)
-  $('mission-say').textContent = mission.say
+  mission = pickMission(book[at], mission)
+  $('mission-say').textContent = book.length > 1 ? `Page ${at + 1}: ${mission.say}` : mission.say
   $('mission-pen').innerHTML = penIcon(mission.pen)
   return mission.say
 }
@@ -313,15 +404,20 @@ addEventListener('keyup', (e) => {
 addEventListener('blur', letGo)
 
 const hasMonster = (l: Level) => l.things.some((t) => t.kind === 'monster')
-$('go').onclick = () => start(review.level, 'review')
+$('go').onclick = () => {
+  keep()
+  start(book, 'review')
+}
 $('two').onclick = () => {
-  if (hasMonster(review.level)) start(review.level, 'review', { two: true })
+  keep()
+  if (book.some(hasMonster)) start(book, 'review', { two: true })
   else review.tell('Two players need a red monster. Draw one, or tap a shape to make it red.')
 }
-$('two-again').onclick = () => start(current!, backTo, { two: !twoPlayers })
+$('two-again').onclick = () => start(pages, backTo, { two: !twoPlayers })
 $('stage').onpointerdown = (e) => {
   const r = $('stage').getBoundingClientRect()
-  if (running && current) running.tap(((e.clientX - r.left) / r.width) * current.w, ((e.clientY - r.top) / r.height) * current.h)
+  const page = pages[pageAt]
+  running?.tap(((e.clientX - r.left) / r.width) * page.w, ((e.clientY - r.top) / r.height) * page.h)
 }
 $('leave').onclick = () => {
   go(backTo)
@@ -333,6 +429,7 @@ $('leave').onclick = () => {
 $('replay').onclick = () => {
   if (lesson >= 0) return openHowTo()
   $('won').hidden = true
+  if (pages.length > 1) return start(pages, backTo, { two: twoPlayers })
   running?.restart()
 }
 $('again').onclick = () => {

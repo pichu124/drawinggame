@@ -1,5 +1,5 @@
 import type { Rect } from '../vision/image'
-import type { Kind, Level } from '../vision/level'
+import type { Cutout, Kind, Level } from '../vision/level'
 
 /** The rules of the game, with no graphics, so they can be tested. Units are page pixels and seconds. */
 export const DT = 1 / 120
@@ -60,6 +60,8 @@ export interface World {
   spawn: { x: number; y: number }
   /** True when the bottom of the paper holds the hero up. */
   floor: boolean
+  /** The page ends at its right side, not at the last treasure. */
+  exit: boolean
 }
 
 export interface State {
@@ -79,20 +81,31 @@ export interface State {
   taken: boolean[]
   /** For each thing, seconds until it can hop again. */
   hops: number[]
+  /** Seconds since the way out opened, or -1. Nothing hurts any more by then. */
+  open: number
   status: 'play' | 'lost' | 'won'
 }
 
 export type Event =
-  | { type: 'jump' | 'land' | 'won' }
+  | { type: 'jump' | 'land' | 'open' | 'won' }
   | { type: 'lost'; how: 'monster' | 'fell' }
   | { type: 'bounce' | 'collect'; thing: number }
 
 export interface Options {
   /** Monsters stay where they were drawn. */
   still?: boolean
+  /** Used when this page has no hero of its own. */
+  hero?: Cutout | null
+  /** Another page follows: when all is found, walk off the right side. */
+  exit?: boolean
 }
 
-export function makeWorld(level: Level, { still }: Options = {}): World {
+/** If the way out cannot be reached, move on anyway after this long. */
+const OPEN_MAX = 9
+/** The same for a page with nothing to find. */
+const BARE_MAX = 60
+
+export function makeWorld(level: Level, { still, hero: guest, exit = false }: Options = {}): World {
   const { w, h, cell, cols, rows, solid } = level
   const wall = new Uint8Array(cols * rows)
   for (let x = 0; x < cols; x++)
@@ -103,7 +116,7 @@ export function makeWorld(level: Level, { still }: Options = {}): World {
       y += n + 1
     }
 
-  const art = level.hero?.box ?? { w: 60, h: 92 }
+  const art = (level.hero ?? guest)?.box ?? { w: 60, h: 92 }
   const scale = Math.min(HERO_H / art.h, HERO_W / art.w)
   const hero = { w: art.w * scale, h: art.h * scale }
   const world: World = {
@@ -112,7 +125,7 @@ export function makeWorld(level: Level, { still }: Options = {}): World {
     half: Math.min(24, Math.max(12, hero.w * 0.3)),
     tall: Math.max(46, hero.h * 0.92),
     spawn: { x: 0, y: 0 },
-    floor: paperIsFloor(level),
+    floor: paperIsFloor(level), exit,
   }
   world.spawn = findSpawn(world, level.frame ?? level.hero?.box ?? { x: w * 0.04, y: 0, w: w * 0.1, h: h * 0.14 })
   for (const t of world.things) {
@@ -128,7 +141,7 @@ export function makeWorld(level: Level, { still }: Options = {}): World {
 export function start(world: World): State {
   return {
     t: 0, ...world.spawn, vx: 0, vy: 0, grounded: false, coyote: 0, buffer: 0, held: false, rising: false, face: 1,
-    taken: world.things.map(() => false), hops: world.things.map(() => 0), status: 'play',
+    taken: world.things.map(() => false), hops: world.things.map(() => 0), open: -1, status: 'play',
   }
 }
 
@@ -178,12 +191,17 @@ export function step(world: World, s: State, input: Input): Event[] {
       s.taken[i] = true
       events.push({ type: 'collect', thing: i })
       if (world.things.every((o, k) => o.kind !== 'treasure' || s.taken[k])) {
+        if (world.exit) {
+          s.open = 0
+          events.push({ type: 'open' })
+          continue
+        }
         s.status = 'won'
         events.push({ type: 'won' })
         return events
       }
     } else if (t.kind === 'monster') {
-      if (touches(world, s, t, by, 0.75, 0.04, 0.9) < 6) continue
+      if (s.open >= 0 || touches(world, s, t, by, 0.75, 0.04, 0.9) < 6) continue
       s.status = 'lost'
       events.push({ type: 'lost', how: 'monster' })
       return events
@@ -196,6 +214,16 @@ export function step(world: World, s: State, input: Input): Event[] {
     }
   }
 
+  if (world.exit) {
+    if (s.open >= 0) s.open += DT
+    const bare = !world.things.some((t) => t.kind === 'treasure')
+    const out = s.x >= world.w - world.half - 2 && (s.open >= 0 || bare)
+    if (out || s.open > OPEN_MAX || (s.open >= 0 && s.y > world.h + 60) || (bare && s.t > BARE_MAX)) {
+      s.status = 'won'
+      events.push({ type: 'won' })
+      return events
+    }
+  }
   if (s.y > world.h + 60) {
     s.status = 'lost'
     events.push({ type: 'lost', how: 'fell' })

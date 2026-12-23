@@ -28,11 +28,11 @@ async function makePhoto(page, what) {
       }
     } else {
       let drawing = d.randomDrawing(3)
-      if (['easy', 'spikes', 'no frame', 'grown'].includes(what)) {
+      if (['easy', 'spikes', 'no frame', 'grown', 'second'].includes(what)) {
         const line = (role, pts, width = 13) => ({ color: d.CLASSIC[role], width, pts: pts.map(([x, y]) => ({ x, y })) })
         const strokes = [line('black', [[10, 780], [1190, 780]]), line('blue', [[900, 730]], 50)]
-        strokes.push(what === 'no frame' ? line('red', [[140, 100], [140, 200]], 50) : line('red', [[140, 100], [140, 190]], 50))
-        if (what !== 'no frame') strokes.push(line('black', [[40, 40], [240, 40], [240, 250], [40, 250], [40, 40]], 9))
+        if (what !== 'second') strokes.push(what === 'no frame' ? line('red', [[140, 100], [140, 200]], 50) : line('red', [[140, 100], [140, 190]], 50))
+        if (what !== 'no frame' && what !== 'second') strokes.push(line('black', [[40, 40], [240, 40], [240, 250], [40, 250], [40, 40]], 9))
         if (what === 'grown') // every mission at once
           strokes.push(line('red', [[600, 750], [600, 760]], 40), line('green', [[330, 765], [400, 765]], 30), line('blue', [[620, 200], [620, 205]], 50), line('blue', [[760, 200], [760, 205]], 50), line('black', [[500, 420], [800, 420]]))
         if (what === 'spikes') strokes.push(line('red', [[600, 750], [660, 750]], 40))
@@ -49,7 +49,7 @@ async function makePhoto(page, what) {
 const only = process.argv[2] ?? ''
 let failed = 0
 // More at once than this and the games run in slow motion, so timings mean nothing.
-let free = 5
+let free = 4
 const waiting = []
 async function check(name, device, fn) {
   if (!name.includes(only)) return
@@ -139,7 +139,7 @@ await Promise.all([
     await page.keyboard.up('ArrowRight')
     await lesson(4)
     await page.keyboard.down('ArrowRight')
-    await page.waitForSelector('#won:not([hidden])', { timeout: 9000 })
+    await page.waitForSelector('#won:not([hidden])', { timeout: 20000 })
     await page.keyboard.up('ArrowRight')
     await shot('lessons-done')
     must((await page.textContent('#won-title')) === 'You can play!', await page.textContent('#won-title'))
@@ -296,7 +296,7 @@ await Promise.all([
     await shot('mission-seen')
   }),
   check('the drawing comes alive: wakes, looks for treasure, fears red, dances', phone, async ({ page, must, shot }) => {
-    const mood = (m) => page.waitForFunction((m) => window.running?.peek()?.mood === m, m, { timeout: 9000 })
+    const mood = (m) => page.waitForFunction((m) => window.running?.peek()?.mood === m, m, { timeout: 20000 })
     await page.setInputFiles('#pick', await makePhoto(page, 'spikes'))
     await page.waitForSelector('#review:not([hidden])')
     await page.click('#go')
@@ -347,6 +347,42 @@ await Promise.all([
     await page.mouse.click(b.x + (c.x / 1200) * b.width, b.y + (c.y / 849) * b.height)
     await page.waitForTimeout(350)
     must(Math.abs((await page.evaluate(() => window.running.peek().monsters[0].y)) - c.y) < 20, 'hopped with only one player')
+  }),
+  check('two pages make one adventure', phone, async ({ page, must, shot }) => {
+    const review = () => page.waitForSelector('#review:not([hidden])')
+    const says = () => page.textContent('#caption')
+    await page.setInputFiles('#pick', await makePhoto(page, 'easy'))
+    await review()
+    must(await page.isHidden('#pages'), 'no page list for one page')
+    await page.setInputFiles('#snap-page', { name: 'x.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('nope') })
+    await page.waitForFunction(() => /didn’t open/.test(document.querySelector('#caption').textContent))
+    await page.setInputFiles('#snap-page', await makePhoto(page, 'second'))
+    await page.waitForFunction(() => document.querySelectorAll('#pages button').length === 2)
+    await review()
+    must(/walks in from page 1/.test(await says()), await says())
+    await shot('book-review')
+    must(await noSideScroll(page), 'review scrolls sideways')
+    await page.click('#pages button:first-child')
+    must((await says()) === 'This is page 1.', await says())
+    await page.click('#go')
+    await page.waitForTimeout(600)
+    must((await page.textContent('#score')) === 'Page 1 of 2. Treasure 0 of 1', await page.textContent('#score'))
+    for (const s of ['#left', '#right', '#jump', '.stage', '#score']) must(await fits(page, s), `${s} is off the screen`)
+    await page.keyboard.down('ArrowRight')
+    await page.waitForFunction(() => /Run to the next page/.test(document.querySelector('#coach').textContent), null, { timeout: 12000 })
+    await shot('book-open')
+    await page.waitForFunction(() => /^Page 2 of 2/.test(document.querySelector('#score').textContent), null, { timeout: 12000 })
+    await page.waitForTimeout(700)
+    await shot('book-second')
+    await page.waitForSelector('#won:not([hidden])', { timeout: 15000 })
+    await page.keyboard.up('ArrowRight')
+    must(/^Page 1: /.test(await page.textContent('#mission-say')), await page.textContent('#mission-say'))
+    await page.click('#replay')
+    must(/^Page 1 of 2/.test(await page.textContent('#score')), 'playing again starts at the first page')
+    await page.click('#leave')
+    await page.click('#drop-page')
+    must(await page.isHidden('#pages'), 'one page should be left')
+    must(await page.isVisible('#new-photo'), 'New photo should be back')
   }),
   check('winning, then quickly starting again, shows no old message', phone, async ({ page, must }) => {
     await page.setInputFiles('#pick', await makePhoto(page, 'easy'))

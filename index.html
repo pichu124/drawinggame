@@ -64,7 +64,7 @@
       <h2 id="corners-title">Where is the paper?</h2>
       <p>Drag the four dots to the corners of the page.</p>
       <div id="corner-box" class="photo"><canvas id="corner-art"></canvas><svg id="corner-lines" aria-hidden="true"><polygon /></svg></div>
-      <div class="actions"><button id="corners-ok" class="btn">Use these corners</button><button class="btn plain" data-go="home">New photo</button></div>
+      <div class="actions"><button id="corners-ok" class="btn">Use these corners</button><button id="corners-back" class="btn plain">New photo</button></div>
     </main>
 
     <main id="review" class="screen" hidden>
@@ -78,13 +78,18 @@
           <div class="swatches" id="swatches"></div>
         </div>
         <button id="go" class="btn big">Play</button>
-        <button id="two" class="btn plain">Two players</button>
+        <div class="tools">
+          <button id="two" class="btn plain">Two players</button>
+          <label id="add-page" class="btn plain"><input type="file" id="snap-page" accept="image/*" capture="environment" />Add another page</label>
+        </div>
+        <div id="pages" class="pages" role="group" aria-label="Pages" hidden></div>
         <div class="pens" id="show"></div>
         <div class="tools">
           <button id="pick-hero" class="btn plain">Pick the hero</button>
           <button id="turn" class="btn plain">Turn the page</button>
           <button id="fix-corners" class="btn plain">Fix the corners</button>
-          <button class="btn plain" data-go="home">New photo</button>
+          <button id="drop-page" class="btn plain" hidden>Leave this page out</button>
+          <button id="new-photo" class="btn plain" data-go="home">New photo</button>
         </div>
       </div>
     </main>
