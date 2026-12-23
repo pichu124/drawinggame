@@ -37,6 +37,18 @@ Trong lúc chơi: nút cần bấm sáng lên cho đến khi trẻ dùng nó, m�
 
 Các câu được đọc to bằng giọng tiếng Anh có sẵn trong máy. Giọng cần gửi chữ lên máy chủ thì không dùng. Máy không có giọng phù hợp thì chỉ hiện chữ.
 
+## Những thứ kéo bé vẽ tiếp
+
+- **Nhiệm vụ vẽ thêm**: thắng xong, game nhờ bé vẽ thêm một thứ lên chính tờ đó rồi chụp lại. Game so hai ảnh để biết đã có thứ mới chưa; chưa thấy vẫn cho chơi.
+- **Hình vẽ sống dậy**: nhân vật tỉnh giấc, ngoái về phía kho báu, run khi gần quái, thắng thì cả trang nhảy múa.
+- **Quái có tính cách**: trên đất thì đi qua lại, trên trời thì bay, hàng gai rộng đứng yên; nhỏ thì nhanh, to thì chậm. Quái đi chậm hơn nhân vật nhiều và không lại gần chỗ xuất phát.
+- **Two players**: người thứ hai chạm quái để nó nhảy.
+- **Add another page**: tối đa 6 trang nối nhau. Tìm hết kho báu rồi đi ra mép phải. Trang sau không cần vẽ nhân vật. Lối ra bị chắn thì 9 giây sau tự sang trang.
+- **Đua với chính mình**: bóng mờ là lượt nhanh nhất trên trang đó.
+- **Make a film**: phát lại lượt thắng và quay thành tệp mp4 hoặc webm (tùy trình duyệt), lượt dài quá 150 giây thì không có nút này. Chỉ có hình vẽ, không có ảnh chụp gốc. Tệp chỉ rời khỏi trang khi bấm lưu.
+
+Trang, lượt chơi và phim chỉ nằm trong bộ nhớ, tải lại trang là mất.
+
 ## Chạy thử 20 bức vẽ thật
 
 1. Mở trang với `#test-log` ở cuối địa chỉ (hoặc bấm “Test log for grown-ups”).
@@ -63,4 +75,4 @@ Cổng của giai đoạn 0: 16/20 bức chơi được không sửa tay, 5/8 b�
 
 ## Chưa làm
 
-Theo kế hoạch, các phần này thuộc giai đoạn 1 trở đi: sổ màn chơi, tự kiểm tra màn, thách nhau, app Android. Phát hiện mặt người trong vùng cắt cũng chưa có.
+Theo kế hoạch, các phần này thuộc giai đoạn 1 trở đi: lưu sổ màn chơi, tự kiểm tra màn, thách nhau, app Android. Phát hiện mặt người trong vùng cắt cũng chưa có.

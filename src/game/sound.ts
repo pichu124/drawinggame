@@ -3,6 +3,7 @@ export type Sound = 'wake' | 'hop' | 'open' | 'jump' | 'bounce' | 'collect' | 'l
 
 let ctx: AudioContext | null = null
 let on = true
+let tap: MediaStreamAudioDestinationNode | null = null
 
 export const soundOn = () => on
 export function setSound(value: boolean) {
@@ -17,6 +18,13 @@ export function wakeSound() {
   } catch {
     ctx = null
   }
+}
+
+/** Everything that is played from now on, for a film. */
+export function soundTrack(): MediaStreamTrack | null {
+  if (!on || !ctx || ctx.state !== 'running') return null
+  tap ??= ctx.createMediaStreamDestination()
+  return tap.stream.getAudioTracks()[0]
 }
 
 /** Each note: start time, length, start pitch, end pitch, wave. */
@@ -43,6 +51,7 @@ export function play(sound: Sound) {
     vol.gain.setValueAtTime(wave === 'square' ? 0.05 : 0.16, t)
     vol.gain.exponentialRampToValueAtTime(0.001, t + len)
     osc.connect(vol).connect(ctx.destination)
+    if (tap) vol.connect(tap)
     osc.start(t)
     osc.stop(t + len + 0.02)
   }

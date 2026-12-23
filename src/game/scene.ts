@@ -47,6 +47,10 @@ export interface Setup {
   more?: boolean
   /** An earlier run to race against. */
   ghost?: Tape
+  /** Play this run back instead of listening to the buttons. */
+  tape?: Tape
+  /** Called after every picture, while it can still be copied. */
+  onFrame?: (canvas: HTMLCanvasElement) => void
 }
 
 /** Play a level inside `parent`. `input` is read on every tick. */
@@ -89,6 +93,7 @@ class PageScene extends Scene {
   private idle = 0
   private mood: Mood = 'playing'
   private wonAt = 0
+  private tick = 0
   private tape = newTape(false)
   private ghost?: { image: GameObjects.Image; state: State; tick: number }
   tries = 1
@@ -102,10 +107,13 @@ class PageScene extends Scene {
     super('page')
     this.world = makeWorld(level, setup)
     this.state = start(this.world)
+    if (setup.tape) this.state.held = setup.tape.held
   }
 
   create() {
     const { level, world } = this
+    const { onFrame } = this.setup
+    if (onFrame) this.game.events.on('postrender', () => onFrame(this.game.canvas))
     this.textures.addCanvas('page', toCanvas(background(level)))
     this.add.image(0, 0, 'page').setOrigin(0)
     this.art = level.things.map((t, i) => {
@@ -148,7 +156,7 @@ class PageScene extends Scene {
   }
 
   tap(x: number, y: number) {
-    if (!this.setup.twoPlayers || this.waking) return
+    if (!this.setup.twoPlayers || this.waking || this.setup.tape) return
     let best = -1
     let near = 80
     this.world.things.forEach((t, i) => {
@@ -206,13 +214,18 @@ class PageScene extends Scene {
     this.clock += dt
     if (this.waking > 0) {
       // A child in a hurry can cut this short.
-      if (this.keys.left || this.keys.right || this.keys.jump) this.waking = 0
+      if (!this.setup.tape && (this.keys.left || this.keys.right || this.keys.jump)) this.waking = 0
       else return this.wake(dt)
     }
     this.left += dt
     while (this.left >= DT) {
       this.left -= DT
       if (this.ghost && this.state.status === 'play') playback(this.setup.ghost!, this.ghost.tick++, this.world, this.ghost.state)
+      const { tape } = this.setup
+      if (tape) {
+        for (const e of playback(tape, this.tick++, this.world, this.state)) this.show(e)
+        continue
+      }
       if (this.state.status === 'play') record(this.tape, this.keys)
       for (const e of step(this.world, this.state, this.keys)) this.show(e)
     }
@@ -360,7 +373,7 @@ class PageScene extends Scene {
     const { state: s, world, hero } = this
     const danger = this.nearest('monster')
     const goal = this.nearest('treasure')
-    const resting = s.grounded && !this.keys.left && !this.keys.right && Math.abs(s.vx) < 5
+    const resting = s.grounded && Math.abs(s.vx) < 5
     this.idle = resting ? this.idle + dt : 0
     this.mood =
       s.status === 'won' ? 'dancing' : s.status !== 'play' ? 'playing' : danger.far < 120 ? 'scared' : this.idle > 0.8 && goal.i >= 0 ? 'looking' : 'playing'
@@ -408,7 +421,7 @@ class PageScene extends Scene {
       this.art[i].setPosition(box.x + box.w / 2 + by.x + tremble, box.y + box.h + by.y).setRotation(waddle)
     })
     this.rings.clear()
-    if (this.setup.twoPlayers && s.status === 'play')
+    if (this.setup.twoPlayers && !this.setup.tape && s.status === 'play')
       world.things.forEach(({ kind, box }, i) => {
         if (kind !== 'monster' || s.hops[i]) return
         const m = this.middle(i)

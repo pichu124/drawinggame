@@ -34,7 +34,7 @@ async function makePhoto(page, what) {
         if (what !== 'second') strokes.push(what === 'no frame' ? line('red', [[140, 100], [140, 200]], 50) : line('red', [[140, 100], [140, 190]], 50))
         if (what !== 'no frame' && what !== 'second') strokes.push(line('black', [[40, 40], [240, 40], [240, 250], [40, 250], [40, 40]], 9))
         if (what === 'grown') // every mission at once
-          strokes.push(line('red', [[600, 750], [600, 760]], 40), line('green', [[330, 765], [400, 765]], 30), line('blue', [[620, 200], [620, 205]], 50), line('blue', [[760, 200], [760, 205]], 50), line('black', [[500, 420], [800, 420]]))
+          strokes.push(line('red', [[600, 750], [600, 760]], 40), line('red', [[1080, 330], [1080, 345]], 50), line('green', [[330, 765], [400, 765]], 30), line('blue', [[620, 200], [620, 205]], 50), line('blue', [[760, 200], [760, 205]], 50), line('black', [[500, 420], [800, 420]]))
         if (what === 'spikes') strokes.push(line('red', [[600, 750], [660, 750]], 40))
         drawing = { w: 1200, h: 849, strokes, truth: [], frame: {} }
       }
@@ -344,19 +344,19 @@ await Promise.all([
     await page.click('#two')
     await page.waitForFunction(() => window.running?.peek()?.mood === 'looking')
     await shot('two-players')
-    const m = await page.evaluate(() => window.running.peek().monsters[0])
+    const m = await page.evaluate(() => window.running.peek().monsters.sort((a, b) => b.y - a.y)[0])
     const b = await page.locator('#stage').boundingBox()
     await page.mouse.click(b.x + (m.x / 1200) * b.width, b.y + (m.y / 849) * b.height)
-    await page.waitForFunction((y) => window.running.peek().monsters[0].y < y - 60, m.y, { timeout: 3000 })
+    await page.waitForFunction((y) => window.running.peek().monsters.every((k) => k.y < y - 60), m.y, { timeout: 3000 })
     await shot('two-hop')
     // Alone, the same tap does nothing.
     await page.click('#leave')
     await page.click('#go')
     await page.waitForFunction(() => window.running?.peek()?.mood === 'looking')
-    const c = await page.evaluate(() => window.running.peek().monsters[0])
+    const c = await page.evaluate(() => window.running.peek().monsters.sort((a, b) => b.y - a.y)[0])
     await page.mouse.click(b.x + (c.x / 1200) * b.width, b.y + (c.y / 849) * b.height)
     await page.waitForTimeout(350)
-    must(Math.abs((await page.evaluate(() => window.running.peek().monsters[0].y)) - c.y) < 20, 'hopped with only one player')
+    must(Math.abs((await page.evaluate(() => window.running.peek().monsters.sort((a, b) => b.y - a.y)[0].y)) - c.y) < 20, 'hopped with only one player')
   }),
   check('two pages make one adventure', phone, async ({ page, must, shot }) => {
     const review = () => page.waitForSelector('#review:not([hidden])')
@@ -393,6 +393,55 @@ await Promise.all([
     await page.click('#drop-page')
     must(await page.isHidden('#pages'), 'one page should be left')
     must(await page.isVisible('#new-photo'), 'New photo should be back')
+  }),
+  check('a film of the winning run, two pages long, can be saved', desk, async ({ page, must, shot }) => {
+    await page.setInputFiles('#pick', await makePhoto(page, 'easy'))
+    await page.waitForSelector('#review:not([hidden])')
+    await page.setInputFiles('#snap-page', await makePhoto(page, 'second'))
+    await page.waitForFunction(() => document.querySelectorAll('#pages button').length === 2)
+    await page.waitForSelector('#review:not([hidden])')
+    await page.click('#go')
+    await page.waitForTimeout(500)
+    await page.keyboard.down('ArrowRight')
+    await page.waitForSelector('#won:not([hidden])', { timeout: 30000 })
+    await page.keyboard.up('ArrowRight')
+    await page.click('#make-film')
+    await page.waitForFunction(() => window.running?.peek()?.x > 500, null, { timeout: 12000 })
+    await shot('film-making')
+    await page.waitForSelector('#film:not([hidden])', { timeout: 40000 })
+    await page.waitForTimeout(1500)
+    await shot('film-card')
+    const about = await page.evaluate(async () => {
+      const v = document.querySelector('#film')
+      await new Promise((r) => (v.readyState ? r() : (v.onloadedmetadata = r)))
+      const c = document.createElement('canvas')
+      c.width = v.videoWidth
+      c.height = v.videoHeight
+      const g = c.getContext('2d')
+      g.drawImage(v, 0, 0)
+      const d = g.getImageData(0, 0, c.width, c.height - 90).data
+      let white = 0
+      let ink = 0
+      for (let i = 0; i < d.length; i += 4) d[i] > 235 && d[i + 2] > 235 ? white++ : d[i] < 90 && d[i + 2] < 90 && ink++
+      return { w: c.width, h: c.height, white: white / (d.length / 4), ink }
+    })
+    must(about.w === 1080 && about.white > 0.7 && about.ink > 500, JSON.stringify(about))
+    const [file] = await Promise.all([page.waitForEvent('download'), page.click('#save-film')])
+    must(/^page-jumper\.(mp4|webm)$/.test(file.suggestedFilename()), file.suggestedFilename())
+    await file.saveAs(`${out}film${file.suggestedFilename().slice(11)}`)
+    await page.click('#replay')
+    await page.waitForFunction(() => window.running?.peek()?.status === 'play')
+    must(await page.isVisible('#right'), 'the buttons did not come back')
+    // Stop in the middle of making a film.
+    await page.keyboard.down('ArrowRight')
+    await page.waitForSelector('#won:not([hidden])', { timeout: 30000 })
+    await page.keyboard.up('ArrowRight')
+    await page.click('#make-film')
+    await page.waitForTimeout(800)
+    await page.click('#leave')
+    await page.click('#go')
+    await page.waitForTimeout(800)
+    must(await page.isVisible('#right'), 'still filming after Stop')
   }),
   check('winning, then quickly starting again, shows no old message', phone, async ({ page, must }) => {
     await page.setInputFiles('#pick', await makePhoto(page, 'easy'))

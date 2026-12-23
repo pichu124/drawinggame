@@ -12,6 +12,7 @@ import { buildLevel, type Level } from './vision/level'
 import { scan } from './vision/scan'
 import { askCorners } from './ui/corners'
 import { loadPhoto, toCanvas } from './ui/canvas'
+import { canFilm, Film, readyToSave, saveFilm } from './ui/film'
 import { HowTo } from './ui/howto'
 import { drawByHand } from './ui/pencil'
 import { pickMission, type Mission } from './ui/missions'
@@ -51,6 +52,9 @@ let reel: Tape[] = []
 const fastest = new WeakMap<Level, Tape>()
 /** The fastest time for all these pages together. */
 let record: { pages: Level[]; time: number } | null = null
+/** Being made while the winning run is played back. */
+let film: Film | null = null
+let filmed: Blob | null = null
 /** Lives lost on the pages before this one. */
 let lostBefore = 0
 let backTo: ScreenName = 'home'
@@ -64,6 +68,8 @@ function go(name: ScreenName) {
   if (name !== 'play') {
     running?.stop()
     running = null
+    void film?.stop()
+    film = null
     letGo()
   }
   if (name === 'home' || name === 'test-log') photo = null
@@ -277,6 +283,9 @@ function start(what: Level | Level[], back: ScreenName, { asLesson = -1, two = f
   twoPlayers = two
   lostBefore = 0
   reel = []
+  void film?.stop()
+  film = null
+  dropFilm()
   playPage(0)
   const l = LESSONS[lesson]
   if (l) coach(l.say, l.keys)
@@ -301,13 +310,19 @@ function playPage(n: number) {
     hero: pages.slice(0, n).reverse().find((p) => p.hero)?.hero,
     exit: more || (pages.length > 1 && !level.things.some((t) => t.kind === 'treasure')),
     more,
-    ghost: twoPlayers || lesson >= 0 ? undefined : fastest.get(level),
+    tape: film ? reel[n] : undefined,
+    onFrame: film ? (c) => film?.frame(c) : undefined,
+    ghost: film || twoPlayers || lesson >= 0 ? undefined : fastest.get(level),
     onReport: (r) => {
       const l = LESSONS[lesson]
       const found = r.total ? `Treasure ${r.collected} of ${r.total}` : 'No treasure on this page'
       $('score').textContent = l ? `Lesson ${lesson + 1} of ${LESSONS.length}` : pages.length > 1 ? `Page ${n + 1} of ${pages.length}. ${found}` : found
       if (!r.won) return
       clearTimeout(cheer) // the last treasure reports twice: collected, then won
+      if (film) {
+        cheer = window.setTimeout(more ? () => playPage(n + 1) : () => void wrap(), more ? 250 : 2300)
+        return
+      }
       reel[n] = r.tape
       if (!l && !twoPlayers && seconds(r.tape) < (fastest.has(level) ? seconds(fastest.get(level)!) : Infinity)) fastest.set(level, r.tape)
       if (l && lesson + 1 < LESSONS.length) {
@@ -325,11 +340,58 @@ function playPage(n: number) {
       cheer = window.setTimeout(() => finish(lostBefore + r.tries), 2100) // time for the page to dance
     },
     onEvent: (e) => {
+      if (film) return
       if (e.type === 'lost') lost(e.how)
       if (e.type === 'open') coach('You found it all! Run to the next page!', ['right'])
     },
   })
   if (import.meta.env.DEV) Object.assign(window, { running })
+}
+
+// ---- the film of the winning run
+
+/** Longer runs would make a very big file, and nobody would watch it all. */
+const FILM_MAX = 150
+
+function makeFilm() {
+  dropFilm()
+  readyToSave()
+  $('won').hidden = true
+  $('play').classList.add('filming')
+  film = new Film(pages[0].w / pages[0].h)
+  playPage(0)
+  coach('Watch! I’m making your film.')
+}
+
+/** The end of the film: show it on the card. */
+async function wrap() {
+  const mine = film
+  const got = (await mine?.stop()) ?? null
+  if (film !== mine) return // left in the middle
+  film = null
+  coach('')
+  $('play').classList.remove('filming')
+  $('won').hidden = false
+  filmed = got
+  $('film-say').hidden = !!got
+  $('film-say').textContent = got ? '' : 'That didn’t work. Try again?'
+  $('make-film').hidden = !!got
+  $('save-film').hidden = $('film').hidden = !got
+  if (!got) return
+  const video = $('film') as HTMLVideoElement
+  video.onerror = () => (video.hidden = true) // it can still be saved
+  video.src = URL.createObjectURL(got)
+  video.scrollIntoView({ block: 'nearest' })
+  void video.play().catch(() => {})
+}
+
+function dropFilm() {
+  const video = $('film') as HTMLVideoElement
+  if (filmed) URL.revokeObjectURL(video.src)
+  filmed = null
+  video.removeAttribute('src')
+  video.hidden = $('save-film').hidden = $('film-say').hidden = true
+  $('play').classList.remove('filming')
 }
 
 /** How long it took, next to the best time for the same pages. */
@@ -353,6 +415,7 @@ function finish(tries: number) {
       ? 'You won on your first try.'
       : `It took ${tries} tries.`
   $('won-time').hidden = learned
+  $('make-film').hidden = learned || !canFilm || reel.reduce((n, t) => n + seconds(t), 0) > FILM_MAX
   $('won-time').textContent = learned ? '' : timing()
   $('replay').textContent = learned ? 'See how to draw' : 'Play again'
   $('another').textContent = learned ? 'Play a whole page' : 'Draw another one'
@@ -456,7 +519,7 @@ $('replay').onclick = () => {
   start(pages, backTo, { two: twoPlayers })
 }
 $('again').onclick = () => {
-  if (!$('won').hidden) return
+  if (!$('won').hidden || film) return
   clearTimeout(cheer)
   running?.restart(true)
 }
@@ -470,6 +533,13 @@ $('learn').onclick = () => {
   void teach(0)
 }
 $('how').onclick = openHowTo
+$('make-film').onclick = makeFilm
+$('save-film').onclick = async () => {
+  if (!filmed) return
+  const say = await saveFilm(filmed)
+  $('film-say').hidden = !say
+  $('film-say').textContent = say
+}
 $('other-mission').onclick = () => speak(newMission())
 const soundButtons = document.querySelectorAll<HTMLElement>('.sound')
 for (const b of soundButtons)

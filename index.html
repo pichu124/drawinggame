@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <title>Page Jumper</title>
-    <meta name="claude:search" content="A platform game made from a child's own drawing. Four short lessons teach the buttons, a step-by-step guide shows how to draw a page with four marker pens, then a photo of the page becomes a game. Bright yellow desk, white paper, marker colours. Runs entirely on the device. Also known as a draw-your-own-level platformer." />
+    <meta name="claude:search" content="A platform game made from a child's own drawing. Four short lessons teach the buttons, a step-by-step guide shows how to draw a page with four marker pens, then a photo of the page becomes a game. Monsters walk or fly depending on where they are drawn, a second player can make them hop, several pages join into one adventure, and the winning run can be saved as a short film. Bright yellow desk, white paper, marker colours. Runs entirely on the device. Also known as a draw-your-own-level platformer." />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#ffc42e" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23ffc42e'/%3E%3Cpath d='M7 6h18v20H7z' fill='%23fff'/%3E%3Cpath d='M10 22h12' stroke='%231f1c26' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='14' r='4' fill='%23e0252f'/%3E%3C/svg%3E" />
@@ -27,7 +27,7 @@
       </button>
       <section class="how">
         <div class="pens" id="legend"></div>
-        <p class="small">Your drawing stays on this device. Nothing is sent or saved. <a href="#test-log">Test log for grown-ups</a></p>
+        <p class="small">Your drawing stays on this device. Nothing is sent, and nothing is saved unless you save a film. <a href="#test-log">Test log for grown-ups</a></p>
       </section>
     </main>
 
@@ -122,7 +122,9 @@
               <button id="other-mission" class="btn plain">Something else</button>
             </div>
           </div>
-          <div class="actions"><button id="replay" class="btn">Play again</button><button id="two-again" class="btn plain">Two players</button><button id="another" class="btn plain">Draw another one</button></div>
+          <video id="film" playsinline controls hidden></video>
+          <p id="film-say" role="status" hidden></p>
+          <div class="actions"><button id="replay" class="btn">Play again</button><button id="two-again" class="btn plain">Two players</button><button id="make-film" class="btn plain">Make a film</button><button id="save-film" class="btn" hidden>Save the film</button><button id="another" class="btn plain">Draw another one</button></div>
         </div>
       </div>
     </main>

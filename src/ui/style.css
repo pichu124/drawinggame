@@ -168,6 +168,8 @@ button.pen { cursor: pointer; }
 .mission { width: 100%; display: grid; justify-items: center; gap: 12px; padding: 14px 0 18px; border-block: 3px dashed var(--ink); }
 .mission svg { width: 110px; display: block; fill: var(--c); }
 .mission .barrel { fill: var(--paper); stroke: var(--ink); stroke-width: 2; }
+.card video { max-width: 100%; max-height: 46dvh; background: var(--desk); }
+.filming .pad, .filming #again { visibility: hidden; }
 #mission-say { font-size: clamp(21px, 2.4vw, 28px); font-weight: 800; line-height: 1.2; }
 
 /* Test log */
