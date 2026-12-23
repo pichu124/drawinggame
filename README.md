@@ -60,11 +60,25 @@ Cổng của giai đoạn 0: 16/20 bức chơi được không sửa tay, 5/8 b�
 
 **Các bức trong `src/synth` là tranh do máy tạo ra để kiểm tra code. Chúng không thay được 20 bức vẽ thật.**
 
+## App Android chơi thử
+
+Cùng một bản web, gói bằng Capacitor trong thư mục `android`. Cần JDK 21, Android SDK 36 và biến `ANDROID_HOME`:
+
+    npm install
+    npm run android
+
+Tệp ra ở `android/app/build/outputs/apk/debug/app-debug.apk`, cài được trên Android 8 trở lên.
+
+- **Không xin quyền nào, kể cả Internet**, nên tranh không thể rời khỏi máy. Ảnh do app máy ảnh của điện thoại chụp; tệp ảnh bị xóa ngay khi game đọc xong.
+- `Phone.java` và `src/ui/phone.ts` lo những việc trang web trong app không tự làm được: đọc to bằng giọng có sẵn trong máy, cất phim vào `Movies/Page Jumper` (Android 10 trở lên), xóa ảnh, nút quay lại.
+- Bản này ký bằng khóa thử của từng máy build. Cài bản build ở máy khác thì phải gỡ bản cũ trước. Lên store cần khóa riêng và mã app khác.
+
 ## Mã nguồn
 
 - `src/vision`: tìm giấy, nắn thẳng, tách màu, dựng màn.
 - `src/game`: luật chơi (`physics.ts`, không dính đồ họa), hình ảnh bằng Phaser, âm thanh.
 - `src/ui`: các màn hình.
+- `android`: vỏ app Android.
 - `src/synth`: tranh và ảnh chụp giả lập.
 
 ## Quyết định đã chốt khi làm
@@ -75,4 +89,4 @@ Cổng của giai đoạn 0: 16/20 bức chơi được không sửa tay, 5/8 b�
 
 ## Chưa làm
 
-Theo kế hoạch, các phần này thuộc giai đoạn 1 trở đi: lưu sổ màn chơi, tự kiểm tra màn, thách nhau, app Android. Phát hiện mặt người trong vùng cắt cũng chưa có.
+Theo kế hoạch, các phần này thuộc giai đoạn 1 trở đi: lưu sổ màn chơi, tự kiểm tra màn, thách nhau, đưa app lên store. Phát hiện mặt người trong vùng cắt cũng chưa có.

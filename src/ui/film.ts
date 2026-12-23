@@ -1,4 +1,5 @@
 import { soundTrack } from '../game/sound'
+import { keepFilm, phone } from './phone'
 
 const TYPES = ['video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm']
 const type = typeof MediaRecorder === 'undefined' ? undefined : TYPES.find((t) => MediaRecorder.isTypeSupported(t))
@@ -81,6 +82,7 @@ export function readyToSave() {
 /** Hand the film over: words to show if it did not work. */
 export async function saveFilm(film: Blob): Promise<string> {
   const filename = filmName()
+  if (phone) return keepFilm(film, filename)
   readyToSave()
   if (downloads) {
     const d = await downloads

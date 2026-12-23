@@ -1,4 +1,5 @@
 import { soundOn } from '../game/sound'
+import { phone } from './phone'
 
 /**
  * Reads short lines aloud for children who cannot read yet. Only voices built
@@ -7,6 +8,7 @@ import { soundOn } from '../game/sound'
  */
 const synth: SpeechSynthesis | undefined = window.speechSynthesis
 let voice: SpeechSynthesisVoice | null = null
+let phoneVoice = false
 
 function choose() {
   try {
@@ -15,13 +17,18 @@ function choose() {
   } catch {
     voice = null
   }
-  document.documentElement.classList.toggle('no-voice', !voice)
+  document.documentElement.classList.toggle('no-voice', !voice && !phoneVoice)
 }
 choose()
 synth?.addEventListener?.('voiceschanged', choose)
+phone?.voice().then(({ ready }) => {
+  phoneVoice = ready
+  choose()
+}, () => {})
 
 export function speak(text: string) {
   hush()
+  if (phoneVoice && soundOn()) return void phone!.speak({ text }).catch(() => {})
   if (!synth || !voice || !soundOn()) return
   const line = new SpeechSynthesisUtterance(text)
   line.voice = voice
@@ -33,4 +40,5 @@ export function speak(text: string) {
 
 export function hush() {
   synth?.cancel()
+  if (phoneVoice) void phone!.hush().catch(() => {})
 }

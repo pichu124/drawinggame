@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A sheet of paper with a hand-drawn hero jumping over the ground. The middle 66 of 108 is always visible. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#F0A80C" android:pathData="M29,33 L81,31 L83,79 L31,81 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M27,30 L79,28 L81,76 L29,78 Z" />
+    <path android:strokeColor="#1F1C26" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M34,69 L49,69 M60,68 L75,67" />
+    <path android:strokeColor="#E5303A" android:strokeWidth="11" android:strokeLineCap="round" android:pathData="M52,43 L53,51" />
+    <path android:strokeColor="#E5303A" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M50,55 L44,61 M55,55 L62,59" />
+    <path android:fillColor="#FFFFFF" android:pathData="M49,43 a1.6,1.6 0 1,0 3.2,0 a1.6,1.6 0 1,0 -3.2,0 M53.6,43 a1.6,1.6 0 1,0 3.2,0 a1.6,1.6 0 1,0 -3.2,0" />
+    <path android:fillColor="#2A5FD0" android:pathData="M66,42 a4.2,4.2 0 1,0 8.4,0 a4.2,4.2 0 1,0 -8.4,0" />
+</vector>

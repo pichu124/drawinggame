@@ -8,13 +8,17 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host",
     "test": "vitest run",
-    "e2e": "node e2e/play.mjs"
+    "e2e": "node e2e/play.mjs",
+    "android": "npm run build && cap sync android && cd android && ./gradlew :app:assembleDebug"
   },
   "dependencies": {
     "@fontsource-variable/grandstander": "^5.3.1",
     "phaser": "^4.3.0"
   },
   "devDependencies": {
+    "@capacitor/android": "^8.7.2",
+    "@capacitor/cli": "^8.7.2",
+    "@capacitor/core": "^8.7.2",
     "@types/node": "^26.6.12",
     "typescript": "^7.1.2",
     "vite": "^8.4.5",

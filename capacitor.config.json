@@ -1,0 +1,9 @@
+{
+  "appId": "com.pagejumper.trial",
+  "appName": "Page Jumper",
+  "webDir": "dist",
+  "backgroundColor": "#ffc42e",
+  "plugins": {
+    "SystemBars": { "hidden": true }
+  }
+}

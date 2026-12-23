@@ -14,6 +14,7 @@ import { askCorners } from './ui/corners'
 import { loadPhoto, toCanvas } from './ui/canvas'
 import { canFilm, Film, readyToSave, saveFilm } from './ui/film'
 import { HowTo } from './ui/howto'
+import { forgetPhoto } from './ui/phone'
 import { drawByHand } from './ui/pencil'
 import { pickMission, type Mission } from './ui/missions'
 import { PENS, penHtml, penIcon } from './ui/pens'
@@ -101,6 +102,8 @@ async function open(file: File | undefined, purpose: Purpose = {}) {
     img = await loadPhoto(file)
   } catch {
     return sorry('That file didn’t open as a picture. Try a JPEG or PNG photo.', purpose)
+  } finally {
+    forgetPhoto()
   }
   photo = { img, quad: null, ...purpose }
   await read()
@@ -578,6 +581,18 @@ $('legend').innerHTML = PENS.map((p) => penHtml(p, 'div')).join('')
 
 // The sample page draws itself, once.
 drawByHand($('sample-art') as HTMLCanvasElement, sampleDrawing().strokes, 2400)
+/**
+ * The phone's own back button. True if there was somewhere to go back to; if
+ * not, the app only steps aside, so nothing drawn is lost by a stray swipe.
+ */
+;(window as { goBack?: () => boolean }).goBack = () => {
+  const on = document.querySelector('.screen:not([hidden])')!.id
+  if (on === 'play') $('leave').click()
+  else if (on === 'corners') $('corners-back').click()
+  else if (on === 'draw' || on === 'test-log') go('home')
+  else return false
+  return true
+}
 $('sample').onclick = () => void playSample()
 
 setUpLog((level) => start(level, 'test-log'))

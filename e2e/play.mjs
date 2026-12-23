@@ -62,8 +62,30 @@ async function check(name, device, fn) {
   else free++
 }
 
-async function run(name, device, fn) {
+/** Stands in for the Android app: no browser voice, and a phone to ask instead. */
+function pretendPhone() {
+  Object.defineProperty(window, 'speechSynthesis', { value: undefined })
+  const log = (window.phoneLog = { said: [], hushed: 0, forgot: 0, bytes: [], pieces: 0, kept: null })
+  window.Capacitor = { Plugins: { Phone: {
+    voice: async () => ({ ready: true }),
+    speak: async ({ text }) => void log.said.push(text),
+    hush: async () => void log.hushed++,
+    forgetPhoto: async () => void log.forgot++,
+    film: async ({ data, first }) => {
+      if (first) log.bytes = []
+      log.pieces++
+      for (const c of atob(data)) log.bytes.push(c.charCodeAt(0))
+    },
+    keepFilm: async (file) => {
+      if (window.phoneFull) throw new Error('full')
+      log.kept = file
+    },
+  } } }
+}
+
+async function run(name, { phone, ...device }, fn) {
   const context = await browser.newContext(device)
+  if (phone) await context.addInitScript(pretendPhone)
   const page = await context.newPage()
   const problems = []
   page.on('console', (m) => m.type() === 'error' && problems.push(m.text()))
@@ -395,6 +417,42 @@ await Promise.all([
     await page.click('#drop-page')
     must(await page.isHidden('#pages'), 'one page should be left')
     must(await page.isVisible('#new-photo'), 'New photo should be back')
+  }),
+  check('in the Android app: voice, camera file, film and back button', { ...wide, phone: true }, async ({ page, must }) => {
+    const log = () => page.evaluate(() => ({ ...window.phoneLog, bytes: window.phoneLog.bytes.length }))
+    const back = () => page.evaluate(() => window.goBack())
+    const on = () => page.evaluate(() => document.querySelector('.screen:not([hidden])').id)
+    must(!(await page.evaluate(() => document.documentElement.classList.contains('no-voice'))), 'the voice buttons are hidden')
+    must(!(await back()), 'the first page has nowhere to go back to')
+    await page.click('#how')
+    must((await log()).said.length > 0, 'nothing was read aloud')
+    must((await back()) && (await on()) === 'home', 'back from how to draw')
+    await page.setInputFiles('#pick', await makePhoto(page, 'easy'))
+    await page.waitForSelector('#review:not([hidden])')
+    must((await log()).forgot === 1, 'the camera file was left behind')
+    must(!(await back()) && (await on()) === 'review', 'a stray swipe threw the drawing away')
+    await page.click('#go')
+    await page.waitForFunction(() => window.running?.peek()?.status === 'play')
+    must((await back()) && (await on()) === 'review', 'back from the game')
+    await page.click('#go')
+    await page.waitForTimeout(400)
+    await page.keyboard.down('ArrowRight')
+    await page.waitForSelector('#won:not([hidden])', { timeout: 20000 })
+    await page.keyboard.up('ArrowRight')
+    await page.click('#make-film')
+    await page.waitForSelector('#film:not([hidden])', { timeout: 40000 })
+    await page.click('#save-film')
+    await page.waitForFunction(() => window.phoneLog.kept)
+    must(/^page-jumper\.(mp4|webm)$/.test((await log()).kept.name) && /^video\//.test((await log()).kept.type), JSON.stringify((await log()).kept))
+    const same = await page.evaluate(async () => {
+      const film = new Uint8Array(await (await fetch(document.querySelector('#film').src)).arrayBuffer())
+      return { size: film.length, same: film.length === window.phoneLog.bytes.length && film.every((b, i) => b === window.phoneLog.bytes[i]) }
+    })
+    must(same.same && same.size > 10000, `the film changed on the way: ${JSON.stringify(same)}`)
+    must(/Saved/.test(await page.textContent('#film-say')), await page.textContent('#film-say'))
+    await page.evaluate(() => (window.phoneFull = true))
+    await page.click('#save-film')
+    await page.waitForFunction(() => /could not/.test(document.querySelector('#film-say').textContent))
   }),
   check('a film of the winning run, two pages long, can be saved', desk, async ({ page, must, shot }) => {
     await page.setInputFiles('#pick', await makePhoto(page, 'easy'))
