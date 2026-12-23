@@ -322,6 +322,32 @@ await Promise.all([
     await page.keyboard.up('ArrowRight')
     await page.keyboard.up('Space')
   }),
+  check('two players: tap a monster and it hops', wide, async ({ page, must, shot }) => {
+    await page.setInputFiles('#pick', await makePhoto(page, 'easy'))
+    await page.waitForSelector('#review:not([hidden])')
+    await page.click('#two')
+    must(/need a red monster/.test(await page.textContent('#caption')), await page.textContent('#caption'))
+    await page.click('#turn') // any other screen state is fine, we only need a new photo
+    await page.click('#review [data-go=home]')
+    await page.setInputFiles('#pick', await makePhoto(page, 'grown'))
+    await page.waitForSelector('#review:not([hidden])')
+    await page.click('#two')
+    await page.waitForFunction(() => window.running?.peek()?.mood === 'looking')
+    await shot('two-players')
+    const m = await page.evaluate(() => window.running.peek().monsters[0])
+    const b = await page.locator('#stage').boundingBox()
+    await page.mouse.click(b.x + (m.x / 1200) * b.width, b.y + (m.y / 849) * b.height)
+    await page.waitForFunction((y) => window.running.peek().monsters[0].y < y - 60, m.y, { timeout: 3000 })
+    await shot('two-hop')
+    // Alone, the same tap does nothing.
+    await page.click('#leave')
+    await page.click('#go')
+    await page.waitForFunction(() => window.running?.peek()?.mood === 'looking')
+    const c = await page.evaluate(() => window.running.peek().monsters[0])
+    await page.mouse.click(b.x + (c.x / 1200) * b.width, b.y + (c.y / 849) * b.height)
+    await page.waitForTimeout(350)
+    must(Math.abs((await page.evaluate(() => window.running.peek().monsters[0].y)) - c.y) < 20, 'hopped with only one player')
+  }),
   check('winning, then quickly starting again, shows no old message', phone, async ({ page, must }) => {
     await page.setInputFiles('#pick', await makePhoto(page, 'easy'))
     await page.waitForSelector('#review:not([hidden])')

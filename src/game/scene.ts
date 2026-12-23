@@ -1,7 +1,7 @@
 import { AUTO, Game, Scale, Scene, type GameObjects } from 'phaser'
 import { background, type Level, type Thing } from '../vision/level'
 import { toCanvas } from '../ui/canvas'
-import { DT, makeWorld, shift, start, step, type Event, type Input, type State, type World } from './physics'
+import { DT, hop, makeWorld, shift, start, step, type Event, type Input, type State, type World } from './physics'
 import { play } from './sound'
 
 const PEN = { red: 0xe0252f, green: 0x178a43, blue: 0x1c5fd4, black: 0x1f1c26 }
@@ -23,8 +23,10 @@ export interface Running {
   /** From the top. `counted` adds to the number of tries instead of starting at one. */
   restart(counted?: boolean): void
   stop(): void
+  /** A tap by the second player, in page pixels. */
+  tap(x: number, y: number): void
   /** For tests: where the hero is now. */
-  peek(): { x: number; y: number; status: string; mood: Mood }
+  peek(): { x: number; y: number; status: string; mood: Mood; monsters: { x: number; y: number }[] }
 }
 
 export interface Setup {
@@ -32,6 +34,8 @@ export interface Setup {
   onEvent?: (e: Event) => void
   /** Monsters stay where they were drawn. */
   still?: boolean
+  /** Somebody else can tap monsters to make them hop. */
+  twoPlayers?: boolean
 }
 
 /** Play a level inside `parent`. `input` is read on every tick. */
@@ -54,7 +58,7 @@ export function playLevel(
     input: { keyboard: false, mouse: false, touch: false, gamepad: false },
     scene,
   })
-  return { restart: (counted) => scene.again(counted ? scene.tries + 1 : 1), stop: () => game.destroy(true), peek: () => scene.peek() }
+  return { restart: (counted) => scene.again(counted ? scene.tries + 1 : 1), stop: () => game.destroy(true), peek: () => scene.peek(), tap: (x, y) => scene.tap(x, y) }
 }
 
 class PageScene extends Scene {
@@ -67,6 +71,7 @@ class PageScene extends Scene {
   /** Seconds since the last treasure, or since the start. */
   private searching = 0
   private arrow!: GameObjects.Image
+  private rings!: GameObjects.Graphics
   private stride = 0
   private squash = 0
   private waking = 0
@@ -109,6 +114,7 @@ class PageScene extends Scene {
     g.arc(8, 8, 7, 0, 7)
     g.fill()
     this.textures.addCanvas('dot', dot)
+    this.rings = this.add.graphics()
     this.textures.addCanvas('arrow', downArrow())
     this.arrow = this.add.image(0, 0, 'arrow').setOrigin(0.5, 1).setVisible(false)
     if (level.hero && !this.calm) {
@@ -119,7 +125,20 @@ class PageScene extends Scene {
   }
 
   peek() {
-    return { x: this.state.x, y: this.state.y, status: this.state.status, mood: this.mood }
+    return { x: this.state.x, y: this.state.y, status: this.state.status, mood: this.mood, monsters: this.world.things.flatMap((t, i) => (t.kind === 'monster' ? [this.middle(i)] : [])) }
+  }
+
+  tap(x: number, y: number) {
+    if (!this.setup.twoPlayers || this.waking) return
+    let best = -1
+    let near = 80
+    this.world.things.forEach((t, i) => {
+      if (t.kind !== 'monster') return
+      const m = this.middle(i)
+      const d = Math.hypot(m.x - x, m.y - y) - Math.max(t.box.w, t.box.h) / 2
+      if (d < near) (near = d), (best = i)
+    })
+    if (best >= 0 && hop(this.world, this.state, best)) play('hop')
   }
 
   /** Start over from the frame. */
@@ -330,6 +349,14 @@ class PageScene extends Scene {
       const waddle = world.things[i].move?.kind === 'walk' && !this.calm ? Math.sin(by.x * 0.22) * 0.07 : 0
       this.art[i].setPosition(box.x + box.w / 2 + by.x + tremble, box.y + box.h + by.y).setRotation(waddle)
     })
+    this.rings.clear()
+    if (this.setup.twoPlayers && s.status === 'play')
+      world.things.forEach(({ kind, box }, i) => {
+        if (kind !== 'monster' || s.hops[i]) return
+        const m = this.middle(i)
+        const wide = Math.max(box.w, box.h) / 2 + 16 + (this.calm ? 0 : Math.sin(this.clock * 5) * 4)
+        this.rings.lineStyle(5, PEN.red, 0.45).strokeCircle(m.x, m.y, wide)
+      })
     if (this.calm) return
     this.art.forEach((a, i) => {
       const { kind, box } = this.level.things[i]

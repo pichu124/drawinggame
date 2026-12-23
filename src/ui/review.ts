@@ -160,6 +160,12 @@ export class Review {
     return this.level.things.filter((t) => t.kind === kind).length
   }
 
+  /** Say something from outside, instead of the tour. */
+  tell(text: string) {
+    this.quiet()
+    this.say(text)
+  }
+
   private say(text: string) {
     if ($('caption').textContent !== text) speak(text)
     $('caption').textContent = text

@@ -31,6 +31,8 @@ let photo: { img: Img; quad: Quad | null; mission?: Mission; before?: Level } | 
 /** What to draw next, offered after a win. */
 let mission: Mission | undefined
 let running: Running | null = null
+/** The page being played. */
+let current: Level | null = null
 let backTo: ScreenName = 'home'
 let cheer = 0
 
@@ -135,6 +137,8 @@ function letGo() {
 
 let coachTimer = 0
 let lesson = -1
+/** One steers the hero, the other taps the monsters. */
+let twoPlayers = false
 /** What this child has already done, so nobody is told twice. */
 const knows = { walk: false, jump: false }
 const warned = { monster: 0, fell: 0 }
@@ -153,6 +157,7 @@ function coach(text: string, keys: Key[] = [], seconds = 0) {
 function nextTip() {
   if (!knows.walk) coach('Hold an arrow to walk.', ['left', 'right'])
   else if (!knows.jump) coach('Press the big arrow to jump.', ['jump'])
+  else if (twoPlayers) coach('Player two: tap a red monster to make it hop!', [], 7)
   else coach('Get all the blue treasure!', [], 4)
 }
 
@@ -180,20 +185,23 @@ const readDrawing = (d: Drawing) => buildLevel(readInk(toImg(d)))
 async function teach(n: number) {
   $('won').hidden = true
   await nextFrame()
-  start(readDrawing(LESSONS[n].drawing()), 'home', n)
+  start(readDrawing(LESSONS[n].drawing()), 'home', { asLesson: n })
 }
 
-function start(level: Level, back: ScreenName, asLesson = -1) {
+function start(level: Level, back: ScreenName, { asLesson = -1, two = false } = {}) {
   wakeSound()
   running?.stop()
   backTo = back
   go('play')
   photo = null // the drawing is all we need from here on
   lesson = asLesson
+  twoPlayers = two
+  current = level
   $('won').hidden = true
   $('play').style.setProperty('--ar', String(level.w / level.h))
   running = playLevel($('stage'), level, input, {
     still: lesson >= 0,
+    twoPlayers,
     onReport: (r) => {
       const l = LESSONS[lesson]
       $('score').textContent = l
@@ -236,6 +244,8 @@ function finish(tries: number) {
   // Only a page made of paper can be drawn on.
   mission = undefined
   $('mission').hidden = backTo !== 'review'
+  $('two-again').hidden = learned || !hasMonster(current!)
+  $('two-again').textContent = twoPlayers ? 'One player' : 'Two players'
   const next = backTo === 'review' ? newMission() : ''
   $('won').scrollTop = 0
   $('won-title').focus()
@@ -302,7 +312,17 @@ addEventListener('keyup', (e) => {
 })
 addEventListener('blur', letGo)
 
+const hasMonster = (l: Level) => l.things.some((t) => t.kind === 'monster')
 $('go').onclick = () => start(review.level, 'review')
+$('two').onclick = () => {
+  if (hasMonster(review.level)) start(review.level, 'review', { two: true })
+  else review.tell('Two players need a red monster. Draw one, or tap a shape to make it red.')
+}
+$('two-again').onclick = () => start(current!, backTo, { two: !twoPlayers })
+$('stage').onpointerdown = (e) => {
+  const r = $('stage').getBoundingClientRect()
+  if (running && current) running.tap(((e.clientX - r.left) / r.width) * current.w, ((e.clientY - r.top) / r.height) * current.h)
+}
 $('leave').onclick = () => {
   go(backTo)
   if (backTo === 'review') {

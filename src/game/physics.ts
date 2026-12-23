@@ -39,6 +39,8 @@ export interface Body {
   box: Rect
   mask: Uint8Array
   move?: Move
+  /** Monsters: how far a hop goes, down for those in the air. */
+  hop: number
 }
 
 export interface World {
@@ -75,6 +77,8 @@ export interface State {
   rising: boolean
   face: 1 | -1
   taken: boolean[]
+  /** For each thing, seconds until it can hop again. */
+  hops: number[]
   status: 'play' | 'lost' | 'won'
 }
 
@@ -104,21 +108,27 @@ export function makeWorld(level: Level, { still }: Options = {}): World {
   const hero = { w: art.w * scale, h: art.h * scale }
   const world: World = {
     w, h, cell, cols, rows, solid, wall, hero,
-    things: level.things.map(({ kind, box, mask }) => ({ kind, box, mask })),
+    things: level.things.map(({ kind, box, mask }) => ({ kind, box, mask, hop: 0 })),
     half: Math.min(24, Math.max(12, hero.w * 0.3)),
     tall: Math.max(46, hero.h * 0.92),
     spawn: { x: 0, y: 0 },
     floor: paperIsFloor(level),
   }
   world.spawn = findSpawn(world, level.frame ?? level.hero?.box ?? { x: w * 0.04, y: 0, w: w * 0.1, h: h * 0.14 })
-  if (!still) for (const t of world.things) if (t.kind === 'monster') t.move = moveFor(world, t)
+  for (const t of world.things) {
+    if (t.kind !== 'monster') continue
+    if (!still) t.move = moveFor(world, t)
+    const foot = t.box.y + t.box.h
+    const drop = (surface(world, t.box.x + t.box.w / 2, foot - 30, h) ?? h) - foot - (t.move?.kind === 'fly' ? t.move.down : 0) - 12
+    t.hop = drop > 40 ? Math.min(HOP_HIGH, drop) : -HOP_HIGH
+  }
   return world
 }
 
 export function start(world: World): State {
   return {
     t: 0, ...world.spawn, vx: 0, vy: 0, grounded: false, coyote: 0, buffer: 0, held: false, rising: false, face: 1,
-    taken: world.things.map(() => false), status: 'play',
+    taken: world.things.map(() => false), hops: world.things.map(() => 0), status: 'play',
   }
 }
 
@@ -127,6 +137,7 @@ export function step(world: World, s: State, input: Input): Event[] {
   if (s.status !== 'play') return []
   const events: Event[] = []
   s.t += DT
+  if (s.hops.some(Boolean)) s.hops = s.hops.map((v) => Math.max(0, v - DT))
 
   const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0)
   if (dir) s.face = dir as 1 | -1
@@ -192,6 +203,17 @@ export function step(world: World, s: State, input: Input): Event[] {
   return events
 }
 
+const HOP_HIGH = 125
+const HOP_TIME = 0.75
+const HOP_REST = 0.6
+
+/** A second player's move: make a monster jump. False when it cannot just now. */
+export function hop(world: World, s: State, i: number): boolean {
+  if (s.status !== 'play' || world.things[i]?.kind !== 'monster' || s.hops[i]) return false
+  s.hops = s.hops.map((v, k) => (k === i ? HOP_TIME + HOP_REST : v))
+  return true
+}
+
 const spot = { x: 0, y: 0 }
 /** How far a thing has moved from where it was drawn. The answer is reused by the next call. */
 export function shift(world: World, s: State, i: number): { x: number; y: number } {
@@ -210,6 +232,8 @@ export function shift(world: World, s: State, i: number): { x: number; y: number
     const reach = (m.down + m.up) / 2
     spot.y = mid + reach * Math.sin((s.t * m.speed) / reach - Math.asin(mid / reach))
   }
+  const p = 1 - (s.hops[i] - HOP_REST) / HOP_TIME
+  if (p > 0 && p < 1) spot.y += world.things[i].hop * 4 * p * (1 - p)
   return spot
 }
 

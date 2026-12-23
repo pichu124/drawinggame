@@ -128,6 +128,7 @@ button.pen { cursor: pointer; }
 .review-side { display: grid; gap: 18px; }
 #review .pens { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 #review .pen { height: 48px; }
+.review-side { gap: 14px; }
 .tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .tools .btn { padding-inline: 8px; font-size: 15px; }
 .change { background: var(--paper); padding: 14px; }

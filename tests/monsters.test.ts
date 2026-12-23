@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { makeWorld, shift, start, step, type Input, type World } from '../src/game/physics'
+import { hop, makeWorld, shift, start, step, type Input, type World } from '../src/game/physics'
 import { CLASSIC, randomDrawing, sampleDrawing, type Drawing, type Stroke } from '../src/synth/drawing'
 import { toImg } from '../src/synth/photo'
 import { readInk } from '../src/vision/ink'
@@ -89,6 +89,42 @@ describe('monsters have character', () => {
   test('lessons can ask for monsters that stand still', () => {
     const r = roam(makeWorld(load(GROUND, blob(700, 745, 55)), { still: true }))
     expect(r.wide + r.tall).toBe(0)
+  })
+})
+
+describe('a second player makes monsters hop', () => {
+  const w = makeWorld(load(GROUND, blob(700, 745, 55), blob(700, 300, 55)), { still: true })
+  const walker = w.things.findIndex((t) => t.box.y > 500)
+  const bat = 1 - walker
+  const watch = (i: number) => {
+    const s = start(w)
+    expect(hop(w, s, i)).toBe(true)
+    const ys: number[] = []
+    for (let t = 0; t < 120; t++) step(w, s, idle), ys.push(shift(w, s, i).y)
+    return { s, ys }
+  }
+  test('up and back down to where it was', () => {
+    const { ys } = watch(walker)
+    expect(Math.min(...ys)).toBeLessThan(-90)
+    expect(Math.max(...ys)).toBe(0)
+    expect(ys.at(-1)).toBe(0)
+  })
+  test('one in the air swoops down, but not into the ground', () => {
+    const { ys } = watch(bat)
+    expect(Math.max(...ys)).toBeGreaterThan(90)
+    expect(Math.max(...ys)).toBeLessThan(440)
+    expect(ys.at(-1)).toBe(0)
+  })
+  test('it needs a rest between hops', () => {
+    const s = start(w)
+    expect(hop(w, s, walker)).toBe(true)
+    expect(hop(w, s, walker)).toBe(false)
+    for (let t = 0; t < 200; t++) step(w, s, idle)
+    expect(hop(w, s, walker)).toBe(true)
+  })
+  test('only monsters hop', () => {
+    const page = makeWorld(load(GROUND, line('blue', [[900, 700], [900, 701]], 50)))
+    expect(hop(page, start(page), 0)).toBe(false)
   })
 })
 
