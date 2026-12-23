@@ -70,13 +70,11 @@ jobs:
     permissions:
       contents: write
     env:
-      # The key every trial version is signed with. Android takes an update only if it matches.
-      TRIAL_KEY: ${{ secrets.TRIAL_KEY }}
-      GH_TOKEN: ${{ github.token }}
       APP_BUILD: ${{ github.run_number }}
     steps:
       - name: Is there a key?
         id: key
+        env: { TRIAL_KEY: '${{ secrets.TRIAL_KEY }}' }
         run: |
           if [ -n "$TRIAL_KEY" ]; then echo "there=yes" >> "$GITHUB_OUTPUT"
           else echo "::warning title=not released::Add the repository secret TRIAL_KEY to release new versions."; fi
@@ -88,12 +86,19 @@ jobs:
       - uses: actions/setup-java@v5
         if: steps.key.outputs.there
         with: { distribution: temurin, java-version: 21, cache: gradle }
-      - name: Build, sign and release
+      - if: steps.key.outputs.there
+        run: npm ci && npm run build && npx cap sync android
+      - name: Build and sign
         if: steps.key.outputs.there
+        env:
+          # The key every trial version is signed with. Android takes an update only if it matches.
+          TRIAL_KEY: ${{ secrets.TRIAL_KEY }}
         run: |
           export TRIAL_KEY_FILE="$RUNNER_TEMP/trial.p12"
+          trap 'rm -f "$TRIAL_KEY_FILE"' EXIT
           echo "$TRIAL_KEY" | base64 -d > "$TRIAL_KEY_FILE"
-          npm ci
-          npm run android
-          rm "$TRIAL_KEY_FILE"
-          node e2e/release.mjs
+          cd android && ./gradlew :app:assembleDebug
+      - name: Release
+        if: steps.key.outputs.there
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: node e2e/release.mjs

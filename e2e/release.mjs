@@ -12,4 +12,4 @@ copyFileSync(new URL('../android/app/build/outputs/apk/debug/app-debug.apk', imp
 const sha256 = createHash('sha256').update(readFileSync(`${out}page-jumper.apk`)).digest('hex')
 const apk = `https://github.com/${repo}/releases/download/v${name}/page-jumper.apk`
 writeFileSync(`${out}update.json`, JSON.stringify({ code, name, apk, sha256 }))
-execFileSync('gh', ['release', 'create', `v${name}`, `${out}page-jumper.apk`, `${out}update.json`, '--repo', repo, '--target', process.env.GITHUB_SHA, '--latest', '--title', `Page Jumper ${name}`, '--notes', 'Trial version for Android. Installed apps from 0.3 on find it by themselves.'], { stdio: 'inherit' })
+execFileSync('gh', ['release', 'create', `v${name}`, `${out}page-jumper.apk`, `${out}update.json`, '--repo', repo, '--target', process.env.GITHUB_SHA, '--latest', '--title', `Page Jumper ${name}`, '--notes', 'Trial version for Android. Installed apps from 0.8 on find it by themselves.'], { stdio: 'inherit' })
