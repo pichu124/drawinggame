@@ -2,6 +2,7 @@ package com.pagejumper.trial;
 
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.WindowManager;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
@@ -42,7 +43,8 @@ public class MainActivity extends BridgeActivity {
                 // The page knows where "back" is. If it has nowhere to go, step aside but
                 // keep running: the pages a child has added live only in memory.
                 getBridge().getWebView().evaluateJavascript("!!(window.goBack && window.goBack())", (went) -> {
-                    if (!"true".equals(went)) moveTaskToBack(true);
+                    boolean left = !"true".equals(went) && moveTaskToBack(true);
+                    Log.i("Back", "page went back: " + went + ", left the app: " + left);
                 });
             }
         });

@@ -121,11 +121,17 @@ await check('turning the phone keeps the game', async () => {
 await check('the back button goes back, then steps aside without losing the drawing', async () => {
   sh('input keyevent 4')
   await screen('review')
-  sh('input keyevent 4')
-  await until('out of the app', () => !focus().includes(APP))
-  sh(`am start -W -n ${APP}/.MainActivity`)
-  await until('back in the app', () => focus().includes(APP))
-  await screen('review')
+  // Many times over, because this once failed one time in several runs.
+  for (let i = 1; i <= 8; i++) {
+    sh('input keyevent 4')
+    await until(`out of the app, round ${i}`, () => !focus().includes(APP), 12000).catch((e) => {
+      throw new Error(`${e.message}; focus: ${focus()}; said: ${sh('logcat -d -s Back:*').split('\n').slice(-3).join(' / ') || 'nothing'}; top: ${sh('dumpsys activity activities | grep -E "topResumedActivity|ResumedActivity:"').replace(/\s+/g, ' ')}`)
+    })
+    sh(`am start -W -n ${APP}/.MainActivity`)
+    await until('back in the app', () => focus().includes(APP))
+    await screen('review')
+    await wait(i * 150)
+  }
 })
 
 await check('comes back if Android stops the page', async () => {
