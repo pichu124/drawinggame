@@ -1,10 +1,11 @@
 // Plays the real page in a real browser: photo in, game out.
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { createServer } from 'vite'
 
 const { chromium, devices } = createRequire('/')('playwright')
 const out = new URL('./out/', import.meta.url).pathname
+rmSync(out, { recursive: true, force: true }) // old pictures only confuse
 mkdirSync(out, { recursive: true })
 
 const server = await createServer({ server: { port: 5199, host: '127.0.0.1' }, logLevel: 'error' })
@@ -42,8 +43,22 @@ async function makePhoto(page, what) {
   return { name: `${what}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from(b64, 'base64') }
 }
 
+// node e2e/play.mjs lessons  runs only the flows with that word in their name
+const only = process.argv[2] ?? ''
 let failed = 0
+// More at once than this and the games run in slow motion, so timings mean nothing.
+let free = 5
+const waiting = []
 async function check(name, device, fn) {
+  if (!name.includes(only)) return
+  if (free > 0) free--
+  else await new Promise((r) => waiting.push(r))
+  await run(name, device, fn)
+  if (waiting.length) waiting.shift()()
+  else free++
+}
+
+async function run(name, device, fn) {
   const context = await browser.newContext(device)
   const page = await context.newPage()
   const problems = []
@@ -75,6 +90,62 @@ const fits = (page, sel) => page.locator(sel).evaluate((el) => {
 })
 
 await Promise.all([
+  check('learn to play: four lessons, then on to drawing', phone, async ({ page, must, shot }) => {
+    const x = () => page.evaluate(() => window.running.peek().x)
+    const lesson = async (n) => {
+      await page.waitForFunction((n) => document.querySelector('#score').textContent === `Lesson ${n} of 4`, n, { timeout: 15000 })
+      await page.waitForFunction(() => window.running?.peek()?.status === 'play')
+      await page.waitForTimeout(900)
+      await shot(`lesson-${n}`)
+      must(await fits(page, '#coach'), 'the words are off the screen')
+      must(await page.locator('#coach').evaluate((el) => { const r = el.getBoundingClientRect(); const s = document.querySelector('#stage').getBoundingClientRect(); return (r.bottom - s.top) / s.height < 0.27 }), 'the words cover the arrow')
+    }
+    const hinted = () => page.locator('.key.hint').evaluateAll((k) => k.map((e) => e.id).join())
+    await page.click('#learn')
+    await lesson(1)
+    must(/walk to the star/.test(await page.textContent('#coach')), await page.textContent('#coach'))
+    must((await hinted()) === 'right', `glowing: ${await hinted()}`)
+    const right = await page.locator('#right').boundingBox()
+    await page.mouse.move(right.x + 20, right.y + 20)
+    await page.mouse.down()
+    must((await hinted()) === '', 'the button should stop glowing once used')
+    await page.waitForFunction(() => window.running.peek().status === 'won', null, { timeout: 9000 })
+    await page.mouse.up()
+    await lesson(2)
+    must((await hinted()) === 'right,jump', `glowing: ${await hinted()}`)
+    await page.keyboard.down('ArrowRight')
+    await page.waitForFunction(() => window.running.peek().x > 420)
+    await page.keyboard.down('Space')
+    await page.waitForFunction(() => window.running.peek().status === 'won', null, { timeout: 9000 })
+    await page.keyboard.up('Space')
+    await page.keyboard.up('ArrowRight')
+    await lesson(3)
+    await page.keyboard.down('ArrowRight')
+    await page.waitForFunction(() => window.running.peek().status === 'lost')
+    await page.keyboard.up('ArrowRight')
+    must(/Jump just before/.test(await page.textContent('#coach')), await page.textContent('#coach'))
+    await shot('lesson-3-lost')
+    await page.waitForFunction(() => window.running.peek().status === 'play')
+    await page.waitForTimeout(700)
+    const from = await x()
+    must(from < 300, 'should be back at the start')
+    await page.keyboard.down('ArrowRight')
+    await page.waitForFunction(() => window.running.peek().x > 470)
+    await page.keyboard.down('Space')
+    await page.waitForFunction(() => window.running.peek().status === 'won', null, { timeout: 9000 })
+    await page.keyboard.up('Space')
+    await page.keyboard.up('ArrowRight')
+    await lesson(4)
+    await page.keyboard.down('ArrowRight')
+    await page.waitForSelector('#won:not([hidden])', { timeout: 9000 })
+    await page.keyboard.up('ArrowRight')
+    await shot('lessons-done')
+    must((await page.textContent('#won-title')) === 'You can play!', await page.textContent('#won-title'))
+    await page.click('#replay')
+    must(await page.isVisible('#draw'), 'should go on to how to draw')
+    await page.click('[data-go=home]:visible')
+    must((await page.locator('.path .next').textContent()).includes('Take a photo'), 'the next step should light up')
+  }),
   check('phone upright: photo to win', phone, async ({ page, must, shot }) => {
     await page.waitForTimeout(2700)
     await shot('phone-home')
@@ -239,6 +310,70 @@ await Promise.all([
     must((await page.locator('#stage canvas').count()) === 1, 'a double click started two games')
     await page.click('#leave')
     must((await page.locator('.row').count()) === 3, 'the log should still be there after playing')
+  }),
+  ...[['phone', phone], ['wide', wide], ['desk', desk]].map(([name, device]) =>
+    check(`how to draw on ${name}: every step, an idea, then a photo`, device, async ({ page, must, shot }) => {
+      await page.click('#how')
+      for (let n = 1; n <= 6; n++) {
+        must((await page.textContent('#draw-count')) === `Step ${n} of 6`, await page.textContent('#draw-count'))
+        must(await fits(page, '#draw-next'), `Next is off the screen at step ${n}`)
+        must(await fits(page, '#draw-caption'), `the words are off the screen at step ${n}`)
+        if (n === 4) {
+          await page.waitForTimeout(1500)
+          await shot(`draw-${name}`)
+          await page.click('#draw-back')
+          await page.click('#draw-next')
+        }
+        await page.click('#draw-next')
+      }
+      must(await page.isVisible('#draw-photo'), 'the last step should offer the camera')
+      await page.click('#idea')
+      if (name !== 'phone') must(await fits(page, '#draw-art'), 'the idea pushed the page off the screen')
+      const first = await page.textContent('#idea-card')
+      await shot(`idea-${name}`)
+      await page.click('#idea')
+      must((await page.textContent('#idea-card')) !== first, 'the same idea twice')
+      must(await noSideScroll(page), 'scrolls sideways')
+      await page.setInputFiles('#snap2', await makePhoto(page, 'easy'))
+      await page.waitForSelector('#review:not([hidden])')
+    }),
+  ),
+  check('lines are read aloud by a voice on the device, and only with sound on', phone, async ({ page, must }) => {
+    const pretend = (voices) => page.addInitScript((voices) => {
+      window.said = []
+      Object.defineProperty(window, 'speechSynthesis', { value: { getVoices: () => voices, speak: (u) => window.said.push(u.text), cancel() {}, addEventListener() {} } })
+      window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } }
+    }, voices)
+    await pretend([{ name: 'cloud', lang: 'en-US', localService: false }, { name: 'here', lang: 'en-GB', localService: true }])
+    await page.reload()
+    await page.click('#how')
+    must((await page.evaluate(() => window.said.join())).startsWith('Take the black pen'), 'did not read the first step')
+    must(await page.isVisible('#draw-say'), 'no way to hear it again')
+    await page.click('.sound:visible')
+    const n = await page.evaluate(() => window.said.length)
+    await page.click('#draw-next')
+    must((await page.evaluate(() => window.said.length)) === n, 'spoke with the sound off')
+    await pretend([{ name: 'cloud', lang: 'en-US', localService: false }])
+    await page.reload()
+    await page.click('#how')
+    must((await page.evaluate(() => window.said.length)) === 0, 'used a voice that sends the words away')
+    must(await page.isHidden('#draw-say'), 'offers to speak without a voice')
+  }),
+  check('coaching on a page of your own, and an arrow to the treasure', wide, async ({ page, must, shot }) => {
+    await page.click('#sample')
+    await page.waitForSelector('#play:not([hidden])')
+    must((await page.textContent('#coach')) === 'Hold an arrow to walk.', await page.textContent('#coach'))
+    await page.waitForTimeout(1200)
+    await shot('coach-walk')
+    await page.keyboard.press('ArrowRight', { delay: 120 })
+    await page.waitForFunction(() => /to jump/.test(document.querySelector('#coach').textContent))
+    await page.keyboard.press('Space', { delay: 120 })
+    await page.waitForFunction(() => /blue treasure/.test(document.querySelector('#coach').textContent))
+    await page.waitForSelector('#coach', { state: 'hidden', timeout: 9000 })
+    await page.click('#leave')
+    await page.click('#sample')
+    await page.waitForSelector('#play:not([hidden])')
+    must(/blue treasure/.test(await page.textContent('#coach')), 'told the same child twice')
   }),
   check('sample drawing starts from the first page', wide, async ({ page, must, shot }) => {
     await page.click('#sample')

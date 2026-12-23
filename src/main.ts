@@ -2,7 +2,8 @@ import './ui/style.css'
 import { playLevel, type Running } from './game/scene'
 import type { Input } from './game/physics'
 import { setSound, soundOn, wakeSound } from './game/sound'
-import { sampleDrawing } from './synth/drawing'
+import { sampleDrawing, type Drawing } from './synth/drawing'
+import { LESSONS } from './synth/lessons'
 import { toImg } from './synth/photo'
 import type { Img, Quad } from './vision/image'
 import { readInk } from './vision/ink'
@@ -10,16 +11,20 @@ import { buildLevel, type Level } from './vision/level'
 import { scan } from './vision/scan'
 import { askCorners } from './ui/corners'
 import { loadPhoto, toCanvas } from './ui/canvas'
+import { HowTo } from './ui/howto'
+import { drawByHand } from './ui/pencil'
 import { PENS, penHtml } from './ui/pens'
 import { Review } from './ui/review'
 import { setUpLog } from './ui/testlog'
+import { hush, speak } from './ui/voice'
 
-type ScreenName = 'home' | 'work' | 'corners' | 'review' | 'play' | 'test-log'
+type ScreenName = 'home' | 'draw' | 'work' | 'corners' | 'review' | 'play' | 'test-log'
 
 const $ = (id: string) => document.getElementById(id)!
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)))
 
 const review = new Review()
+const howTo = new HowTo()
 /** Kept only while the corners can still be fixed. Never stored, never sent. */
 let photo: { img: Img; quad: Quad | null } | null = null
 let running: Running | null = null
@@ -28,7 +33,9 @@ let cheer = 0
 
 function go(name: ScreenName) {
   review.quiet()
+  hush()
   clearTimeout(cheer)
+  clearTimeout(coachTimer)
   if (name !== 'play') {
     running?.stop()
     running = null
@@ -85,7 +92,7 @@ function fixCorners() {
   askCorners(photo.img, photo.quad, (q) => void read(q))
 }
 
-for (const id of ['snap', 'pick']) {
+for (const id of ['snap', 'snap2', 'pick']) {
   const input = $(id) as HTMLInputElement
   input.onchange = () => {
     const file = input.files?.[0]
@@ -107,6 +114,7 @@ function press(key: Key, by: unknown, down: boolean) {
   else held[key].delete(by)
   input[key] = held[key].size > 0
   $(key).classList.toggle('down', input[key])
+  if (down) used(key)
 }
 function letGo() {
   for (const k of Object.keys(held) as Key[]) {
@@ -116,25 +124,131 @@ function letGo() {
   }
 }
 
-function start(level: Level, back: ScreenName) {
+// ---- coaching: say what to do, and make the right buttons glow
+
+let coachTimer = 0
+let lesson = -1
+/** What this child has already done, so nobody is told twice. */
+const knows = { walk: false, jump: false }
+const warned = { monster: 0, fell: 0 }
+
+function coach(text: string, keys: Key[] = [], seconds = 0) {
+  clearTimeout(coachTimer)
+  $('coach').textContent = text
+  $('coach').hidden = !text
+  for (const k of Object.keys(held) as Key[]) $(k).classList.toggle('hint', keys.includes(k))
+  if (!text) return
+  speak(text)
+  if (seconds) coachTimer = window.setTimeout(() => coach(''), seconds * 1000)
+}
+
+/** The next thing worth saying on a page of the child's own. */
+function nextTip() {
+  if (!knows.walk) coach('Hold an arrow to walk.', ['left', 'right'])
+  else if (!knows.jump) coach('Press the big arrow to jump.', ['jump'])
+  else coach('Get all the blue treasure!', [], 4)
+}
+
+function used(key: Key) {
+  $(key).classList.remove('hint')
+  const skill = key === 'jump' ? 'jump' : 'walk'
+  if (knows[skill]) return
+  knows[skill] = true
+  if (lesson < 0 && running) {
+    clearTimeout(coachTimer)
+    coachTimer = window.setTimeout(nextTip, 900)
+  }
+}
+
+function lost(how: 'monster' | 'fell') {
+  const l = LESSONS[lesson]
+  if (l) return coach(l.oops ?? l.say, l.keys)
+  if (++warned[how] > 2) return
+  coach(how === 'monster' ? 'Ouch! Red hurts. Jump over it.' : 'Oops! Don’t fall off the page.', [], 4)
+}
+
+const readDrawing = (d: Drawing) => buildLevel(readInk(toImg(d)))
+
+/** Play one lesson. Winning it leads to the next. */
+async function teach(n: number) {
+  $('won').hidden = true
+  await nextFrame()
+  start(readDrawing(LESSONS[n].drawing()), 'home', n)
+}
+
+function start(level: Level, back: ScreenName, asLesson = -1) {
   wakeSound()
   running?.stop()
   backTo = back
   go('play')
   photo = null // the drawing is all we need from here on
+  lesson = asLesson
   $('won').hidden = true
   $('play').style.setProperty('--ar', String(level.w / level.h))
-  running = playLevel($('stage'), level, input, (r) => {
-    $('score').textContent = r.total ? `Treasure ${r.collected} of ${r.total}` : 'No treasure on this page'
-    if (!r.won) return
-    $('won-tries').textContent = r.tries === 1 ? 'You won on your first try.' : `It took ${r.tries} tries.`
-    clearTimeout(cheer) // the last treasure reports twice: collected, then won
-    cheer = window.setTimeout(() => {
-      $('won').hidden = false
-      $('replay').focus()
-    }, 700)
-  })
+  running = playLevel(
+    $('stage'),
+    level,
+    input,
+    (r) => {
+      const l = LESSONS[lesson]
+      $('score').textContent = l
+        ? `Lesson ${lesson + 1} of ${LESSONS.length}`
+        : r.total
+          ? `Treasure ${r.collected} of ${r.total}`
+          : 'No treasure on this page'
+      if (!r.won) return
+      clearTimeout(cheer) // the last treasure reports twice: collected, then won
+      if (l && lesson + 1 < LESSONS.length) {
+        coach('Great!')
+        cheer = window.setTimeout(() => void teach(lesson + 1), 1300)
+        return
+      }
+      coach('')
+      cheer = window.setTimeout(() => finish(r.tries), 700)
+    },
+    (e) => {
+      if (e.type === 'lost') lost(e.how)
+    },
+  )
+  const l = LESSONS[lesson]
+  if (l) coach(l.say, l.keys)
+  else nextTip()
   if (import.meta.env.DEV) Object.assign(window, { running })
+}
+
+/** The message after a win. After the lessons it points to the next step instead. */
+function finish(tries: number) {
+  const learned = lesson >= 0
+  $('won-title').textContent = learned ? 'You can play!' : 'You did it!'
+  $('won-tries').textContent = learned
+    ? 'Now draw a page of your own.'
+    : tries === 1
+      ? 'You won on your first try.'
+      : `It took ${tries} tries.`
+  $('replay').textContent = learned ? 'See how to draw' : 'Play again'
+  $('another').textContent = learned ? 'Play a whole page' : 'Draw another one'
+  $('won').hidden = false
+  $('replay').focus()
+  if (learned) nextStep('how')
+  speak(`${$('won-title').textContent} ${learned ? $('won-tries').textContent : ''}`)
+}
+
+/** Light up the step on the first page that comes next. */
+function nextStep(id: string) {
+  for (const li of document.querySelectorAll('.path li')) li.classList.toggle('next', li.contains($(id)))
+}
+
+function openHowTo() {
+  wakeSound()
+  go('draw')
+  howTo.open()
+  nextStep('snap')
+}
+
+async function playSample() {
+  wakeSound()
+  await nextFrame()
+  start(readDrawing(sampleDrawing()), 'home')
 }
 
 /** Touch buttons. A thumb may slide from one button of a group to the next without lifting. */
@@ -180,6 +294,7 @@ $('leave').onclick = () => {
   }
 }
 $('replay').onclick = () => {
+  if (lesson >= 0) return openHowTo()
   $('won').hidden = true
   running?.restart()
 }
@@ -188,57 +303,34 @@ $('again').onclick = () => {
   clearTimeout(cheer)
   running?.restart(true)
 }
-$('another').onclick = () => go(backTo === 'test-log' ? 'test-log' : 'home')
-$('sound').onclick = () => {
-  setSound(!soundOn())
-  $('sound').textContent = soundOn() ? 'Sound on' : 'Sound off'
-  $('sound').setAttribute('aria-pressed', String(soundOn()))
+$('another').onclick = () => {
+  if (lesson >= 0) return void playSample()
+  if (backTo === 'test-log') go('test-log')
+  else openHowTo()
 }
+$('learn').onclick = () => {
+  wakeSound()
+  void teach(0)
+}
+$('how').onclick = openHowTo
+const soundButtons = document.querySelectorAll<HTMLElement>('.sound')
+for (const b of soundButtons)
+  b.onclick = () => {
+    setSound(!soundOn())
+    if (!soundOn()) hush()
+    for (const k of soundButtons) {
+      k.textContent = soundOn() ? 'Sound on' : 'Sound off'
+      k.setAttribute('aria-pressed', String(soundOn()))
+    }
+  }
 
 // ---- home
 
 $('legend').innerHTML = PENS.map((p) => penHtml(p, 'div')).join('')
 
-/** The sample page draws itself, once. */
-function drawSample() {
-  const g = ($('sample-art') as HTMLCanvasElement).getContext('2d')!
-  const { strokes } = sampleDrawing()
-  const all = strokes.reduce((n, s) => n + s.pts.length, 0)
-  g.lineCap = g.lineJoin = 'round'
-  const css = (c: number[]) => `rgb(${c.map((v) => Math.round(v * 255)).join()})`
-  let done = 0
-  const upTo = (limit: number) => {
-    let seen = 0
-    for (const s of strokes) {
-      for (let i = 0; i < s.pts.length; i++, seen++) {
-        if (seen < done) continue
-        if (seen >= limit) return
-        const a = s.pts[Math.max(0, i - 1)]
-        g.strokeStyle = css(s.color)
-        g.lineWidth = s.width
-        g.beginPath()
-        g.moveTo(a.x, a.y)
-        g.lineTo(s.pts[i].x + 0.01, s.pts[i].y)
-        g.stroke()
-        done = seen + 1
-      }
-    }
-  }
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return upTo(all)
-  const t0 = performance.now()
-  const tick = () => {
-    upTo(((performance.now() - t0) / 2400) * all)
-    if (done < all) requestAnimationFrame(tick)
-  }
-  tick()
-}
-drawSample()
-
-$('sample').onclick = async () => {
-  wakeSound()
-  await nextFrame()
-  start(buildLevel(readInk(toImg(sampleDrawing()))), 'home')
-}
+// The sample page draws itself, once.
+drawByHand($('sample-art') as HTMLCanvasElement, sampleDrawing().strokes, 2400)
+$('sample').onclick = () => void playSample()
 
 setUpLog((level) => start(level, 'test-log'))
 const route = () => {

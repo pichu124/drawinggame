@@ -3,6 +3,7 @@ import { nearestInk, recolor, turnInk, type InkPage } from '../vision/ink'
 import { buildLevel, type Level } from '../vision/level'
 import { toCanvas } from './canvas'
 import { PENS, penHtml } from './pens'
+import { speak } from './voice'
 
 const $ = (id: string) => document.getElementById(id)!
 
@@ -78,6 +79,8 @@ export class Review {
   open(level: Level) {
     this.level = level
     this.heroBox = undefined
+    this.picking = false
+    $('caption').textContent = ''
     this.pick(false)
     this.closeChange()
     if (!level.hero) {
@@ -88,8 +91,8 @@ export class Review {
     // Light up each colour once, in the order of the pens.
     this.light(NONE)
     this.say('Here’s your hero!')
-    PENS.forEach((p, i) => this.timers.push(window.setTimeout(() => this.light(p.ink), 1100 + i * 1500)))
-    this.timers.push(window.setTimeout(() => this.rest(), 1100 + PENS.length * 1500))
+    PENS.forEach((p, i) => this.timers.push(window.setTimeout(() => this.light(p.ink), 1800 + i * 2900)))
+    this.timers.push(window.setTimeout(() => this.rest(), 1800 + PENS.length * 2900))
   }
 
   /** Back from playing: keep every correction that was made. */
@@ -156,6 +159,7 @@ export class Review {
   }
 
   private say(text: string) {
+    if ($('caption').textContent !== text) speak(text)
     $('caption').textContent = text
   }
 

@@ -1,0 +1,36 @@
+import { soundOn } from '../game/sound'
+
+/**
+ * Reads short lines aloud for children who cannot read yet. Only voices built
+ * into the device are used, because some browsers offer ones that send the
+ * words to a server.
+ */
+const synth: SpeechSynthesis | undefined = window.speechSynthesis
+let voice: SpeechSynthesisVoice | null = null
+
+function choose() {
+  try {
+    const all = synth?.getVoices().filter((v) => v.localService && /^en\b/i.test(v.lang)) ?? []
+    voice = all.find((v) => v.default) ?? all.find((v) => /^en[-_]US/i.test(v.lang)) ?? all[0] ?? null
+  } catch {
+    voice = null
+  }
+  document.documentElement.classList.toggle('no-voice', !voice)
+}
+choose()
+synth?.addEventListener?.('voiceschanged', choose)
+
+export function speak(text: string) {
+  hush()
+  if (!synth || !voice || !soundOn()) return
+  const line = new SpeechSynthesisUtterance(text)
+  line.voice = voice
+  line.lang = voice.lang
+  line.rate = 0.9
+  line.pitch = 1.1
+  synth.speak(line)
+}
+
+export function hush() {
+  synth?.cancel()
+}

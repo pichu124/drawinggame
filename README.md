@@ -10,6 +10,7 @@ npm run dev      # mở trên máy tính, hoặc trên điện thoại cùng Wi-
 npm run build    # ra một tệp duy nhất: dist/index.html
 npm test         # test phần đọc tranh và luật chơi
 npm run e2e      # chơi thử trong trình duyệt thật (cần Playwright)
+npm run e2e -- draw   # chỉ các kịch bản có chữ “draw” trong tên
 ```
 
 ## Luật vẽ
@@ -23,6 +24,18 @@ npm run e2e      # chơi thử trong trình duyệt thật (cần Playwright)
 | Ô vuông góc trên bên trái | Nhân vật nằm trong ô |
 
 Rơi khỏi tờ giấy là thua, trừ khi trẻ không vẽ đất: khi đó mép dưới tờ giấy là sàn.
+
+## Hướng dẫn cho trẻ
+
+Trang đầu có ba bước đánh số, bước nên làm tiếp được tô đậm:
+
+1. **Learn to play**: bốn bài ngắn, mỗi bài một điều (đi, nhảy, tránh quái, đệm nhún). Thắng thì tự sang bài sau.
+2. **See how to draw**: tờ mẫu tự vẽ ra từng bước, chỉ rõ cầm bút màu nào. Nút **Give me an idea** gợi ý nhân vật, kho báu, quái và đệm nhún.
+3. **Take a photo**.
+
+Trong lúc chơi: nút cần bấm sáng lên cho đến khi trẻ dùng nó, mũi tên chỉ kho báu gần nhất khi mới vào hoặc khi tìm mãi chưa ra, thua thì có một câu mách. Câu nào trẻ đã làm được thì không nhắc lại, cho đến khi tải lại trang.
+
+Các câu được đọc to bằng giọng tiếng Anh có sẵn trong máy. Giọng cần gửi chữ lên máy chủ thì không dùng. Máy không có giọng phù hợp thì chỉ hiện chữ.
 
 ## Chạy thử 20 bức vẽ thật
 
@@ -50,4 +63,4 @@ Cổng của giai đoạn 0: 16/20 bức chơi được không sửa tay, 5/8 b�
 
 ## Chưa làm
 
-Theo kế hoạch, các phần này thuộc giai đoạn 1 trở đi: sổ màn chơi, giọng đọc, tự kiểm tra màn, thách nhau, app Android. Phát hiện mặt người trong vùng cắt cũng chưa có.
+Theo kế hoạch, các phần này thuộc giai đoạn 1 trở đi: sổ màn chơi, tự kiểm tra màn, thách nhau, app Android. Phát hiện mặt người trong vùng cắt cũng chưa có.

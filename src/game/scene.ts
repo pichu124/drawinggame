@@ -22,8 +22,14 @@ export interface Running {
 }
 
 /** Play a level inside `parent`. `input` is read on every tick. */
-export function playLevel(parent: HTMLElement, level: Level, input: Input, onReport: (r: Report) => void): Running {
-  const scene = new PageScene(level, input, onReport)
+export function playLevel(
+  parent: HTMLElement,
+  level: Level,
+  input: Input,
+  onReport: (r: Report) => void,
+  onEvent: (e: Event) => void = () => {},
+): Running {
+  const scene = new PageScene(level, input, onReport, onEvent)
   const game = new Game({
     type: AUTO,
     parent,
@@ -46,6 +52,9 @@ class PageScene extends Scene {
   private art: GameObjects.Image[] = []
   private left = 0
   private clock = 0
+  /** Seconds since the last treasure, or since the start. */
+  private searching = 0
+  private arrow!: GameObjects.Image
   private stride = 0
   private squash = 0
   tries = 1
@@ -55,6 +64,7 @@ class PageScene extends Scene {
     private level: Level,
     private keys: Input,
     private onReport: (r: Report) => void,
+    private onEvent: (e: Event) => void,
   ) {
     super('page')
     this.world = makeWorld(level)
@@ -84,6 +94,8 @@ class PageScene extends Scene {
     g.arc(8, 8, 7, 0, 7)
     g.fill()
     this.textures.addCanvas('dot', dot)
+    this.textures.addCanvas('arrow', downArrow())
+    this.arrow = this.add.image(0, 0, 'arrow').setOrigin(0.5, 1).setVisible(false)
     this.report()
   }
 
@@ -98,6 +110,7 @@ class PageScene extends Scene {
     // Do not jump at once because a finger is still on the button.
     this.state.held = this.keys.jump
     this.left = 0
+    this.searching = 0
     this.tweens.killAll()
     this.time.removeAllEvents()
     this.hero.setAlpha(1).setRotation(0)
@@ -117,6 +130,27 @@ class PageScene extends Scene {
       for (const e of step(this.world, this.state, this.keys)) this.show(e)
     }
     this.pose(dt)
+    this.point(dt)
+  }
+
+  /** Point at the nearest treasure: at the start, and again when nothing was found for a while. */
+  private point(dt: number) {
+    const { state: s, world } = this
+    this.searching += dt
+    let best = -1
+    let near = Infinity
+    world.things.forEach((t, i) => {
+      if (t.kind !== 'treasure' || s.taken[i]) return
+      const d = Math.hypot(t.box.x + t.box.w / 2 - s.x, t.box.y + t.box.h / 2 - s.y)
+      if (d < near) (near = d), (best = i)
+    })
+    const show = best >= 0 && s.status === 'play' && (this.searching < 5 || this.searching > 12)
+    this.arrow.setVisible(show)
+    if (!show) return
+    const { box } = world.things[best]
+    const bob = this.calm ? 0 : Math.abs(Math.sin(this.clock * 4)) * 16
+    const above = box.y - 12 - bob > this.arrow.height
+    this.arrow.setFlipY(!above).setPosition(box.x + box.w / 2, above ? box.y - 12 - bob : box.y + box.h + 12 + bob + this.arrow.height)
   }
 
   private report() {
@@ -131,6 +165,8 @@ class PageScene extends Scene {
 
   private show(e: Event) {
     const { state, art } = this
+    if (e.type === 'collect') this.searching = 5
+    this.onEvent(e)
     if (e.type === 'jump') {
       play('jump')
       this.squash = -0.22
@@ -194,6 +230,26 @@ class PageScene extends Scene {
       if (kind === 'monster') a.setScale(1 - Math.sin(t * 1.6) * 0.03, 1 + Math.sin(t * 1.6) * 0.06)
     })
   }
+}
+
+function downArrow(): HTMLCanvasElement {
+  const c = document.createElement('canvas')
+  c.width = 64
+  c.height = 72
+  const g = c.getContext('2d')!
+  g.lineCap = g.lineJoin = 'round'
+  for (const [color, width] of [['#ffffff', 22], ['#1f1c26', 11]] as const) {
+    g.strokeStyle = color
+    g.lineWidth = width
+    g.beginPath()
+    g.moveTo(32, 13)
+    g.lineTo(32, 58)
+    g.moveTo(14, 41)
+    g.lineTo(32, 59)
+    g.lineTo(50, 41)
+    g.stroke()
+  }
+  return c
 }
 
 /** Used only when the page has no hero and nobody picked one. */

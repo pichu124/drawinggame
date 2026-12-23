@@ -7,7 +7,10 @@ import type { Pt } from '../vision/image'
 export type RGB = [number, number, number]
 export type Role = 'black' | 'red' | 'green' | 'blue'
 
+export type Part = 'frame' | 'hero' | 'ground' | 'treasure' | 'monster' | 'spring'
+
 export interface Stroke {
+  part?: Part
   color: RGB
   width: number
   pts: Pt[]
@@ -52,7 +55,8 @@ export function rng(seed: number) {
 const W = 1200
 const H = 849
 
-class Pad {
+export class Pad {
+  part: Part = 'ground'
   strokes: Stroke[] = []
   truth: Drawing['truth'] = []
   constructor(
@@ -77,7 +81,7 @@ class Pad {
         out.push({ x: ax + (bx - ax) * t + ox, y: ay + (by - ay) * t + oy })
       }
     }
-    this.strokes.push({ color: this.pens[role], width, pts: out })
+    this.strokes.push({ part: this.part, color: this.pens[role], width, pts: out })
   }
 
   circle(role: Role, cx: number, cy: number, r: number, width = 9) {
@@ -89,7 +93,7 @@ class Pad {
   }
 
   dot(role: Role, x: number, y: number, width = 10) {
-    this.strokes.push({ color: this.pens[role], width, pts: [{ x, y }] })
+    this.strokes.push({ part: this.part, color: this.pens[role], width, pts: [{ x, y }] })
   }
 
   hero(role: Role, cx: number, top: number, h: number) {
@@ -160,18 +164,31 @@ class Pad {
 export function sampleDrawing(): Drawing {
   const p = new Pad(rng(5), CLASSIC, 3)
   const frame = { x: 38, y: 45, w: 230, h: 250 }
+  p.part = 'frame'
   p.frame(frame.x, frame.y, frame.w, frame.h)
+  p.part = 'hero'
   p.hero('black', 150, 78, 188)
+  p.part = 'ground'
   p.line('black', [[14, 756], [150, 744], [290, 756], [530, 750]], 14)
   p.line('black', [[712, 752], [860, 762], [980, 748], [1186, 756]], 14)
   p.line('black', [[388, 566], [490, 554], [590, 566]], 14)
   p.line('black', [[800, 470], [910, 480], [1016, 466]], 14)
+  p.part = 'spring'
   p.spring(622, 792, 130, 54)
+  p.part = 'monster'
   p.monster(910, 738, 84)
+  p.part = 'treasure'
   p.star(490, 492, 38)
   p.star(908, 396, 38)
   p.star(1110, 676, 38)
   return { w: W, h: H, strokes: p.strokes, truth: p.truth, frame }
+}
+
+/** The sample page, one thing at a time, in the order a child should draw it. */
+export function drawingSteps(): { part: Part; strokes: Stroke[] }[] {
+  const { strokes } = sampleDrawing()
+  const order: Part[] = ['frame', 'hero', 'ground', 'treasure', 'monster', 'spring']
+  return order.map((part) => ({ part, strokes: strokes.filter((s) => s.part === part) }))
 }
 
 /** A random but playable-looking level. Same seed, same drawing. */
