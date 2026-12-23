@@ -5,10 +5,13 @@ import android.content.ContentValues;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.MediaStore;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.Voice;
 import android.util.Base64;
+import android.util.Log;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -32,19 +35,27 @@ public class Phone extends Plugin {
     private TextToSpeech tts;
     private boolean asked;
     private boolean ready;
+    private boolean started;
     private final List<PluginCall> waiting = new ArrayList<>();
+    private final Handler later = new Handler(Looper.getMainLooper());
+    /** The speech engine can say it is ready before it has found its voices, so ask again after these seconds. */
+    private static final int[] AGAIN = { 1, 2, 4, 8, 15, 30 };
 
     @Override
     public void load() {
         wipePhotos();
         film().delete();
-        tts = new TextToSpeech(getContext(), (status) -> getActivity().runOnUiThread(() -> choose(status)));
+        tts = new TextToSpeech(getContext(), (status) -> later.post(() -> {
+            started = status == TextToSpeech.SUCCESS;
+            choose(0);
+        }));
     }
 
-    private void choose(int status) {
+    private void choose(int tried) {
+        if (ready) return;
         boolean found = false;
         try {
-            Voice voice = status == TextToSpeech.SUCCESS ? offlineEnglish() : null;
+            Voice voice = started ? offlineEnglish() : null;
             if (voice != null && tts.setVoice(voice) == TextToSpeech.SUCCESS) {
                 tts.setSpeechRate(0.9f);
                 tts.setPitch(1.1f);
@@ -53,24 +64,35 @@ public class Phone extends Plugin {
         } catch (RuntimeException e) {
             // Some speech engines fail on being asked for their voices. Then the words are only shown.
         }
+        boolean late;
         synchronized (waiting) {
+            late = asked;
             asked = true;
             ready = found;
             for (PluginCall call : waiting) answer(call);
             waiting.clear();
         }
+        if (found && late) getBridge().triggerWindowJSEvent("phonevoice");
+        if (!found && started && tried < AGAIN.length) later.postDelayed(() -> choose(tried + 1), AGAIN[tried] * 1000L);
     }
 
     /** Only voices that live on the phone: others would send the words away. */
     private Voice offlineEnglish() {
         Voice best = null;
         Set<Voice> voices = tts.getVoices();
-        if (voices == null) return null;
-        for (Voice v : voices) {
-            if (!"en".equals(v.getLocale().getLanguage()) || v.isNetworkConnectionRequired()) continue;
-            if (v.getFeatures() != null && v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) continue;
-            if (best == null || score(v) > score(best)) best = v;
+        int english = 0, online = 0, missing = 0;
+        if (voices == null) {
+            Log.i("Phone", "no list of voices yet");
+            return null;
         }
+        for (Voice v : voices) {
+            if (!"en".equals(v.getLocale().getLanguage())) continue;
+            english++;
+            if (v.isNetworkConnectionRequired()) online++;
+            else if (v.getFeatures() != null && v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) missing++;
+            else if (best == null || score(v) > score(best)) best = v;
+        }
+        Log.i("Phone", voices.size() + " voices, " + english + " English: " + online + " online, " + missing + " not installed");
         return best;
     }
 
@@ -173,7 +195,14 @@ public class Phone extends Plugin {
     }
 
     @Override
+    protected void handleOnResume() {
+        // Someone may have just installed a voice in the phone's settings.
+        if (asked && !ready) choose(AGAIN.length);
+    }
+
+    @Override
     protected void handleOnDestroy() {
+        later.removeCallbacksAndMessages(null);
         if (tts != null) tts.shutdown();
     }
 }

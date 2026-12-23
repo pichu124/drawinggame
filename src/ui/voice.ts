@@ -21,10 +21,15 @@ function choose() {
 }
 choose()
 synth?.addEventListener?.('voiceschanged', choose)
-phone?.voice().then(({ ready }) => {
-  phoneVoice = ready
-  choose()
-}, () => {})
+function askPhone() {
+  phone?.voice().then(({ ready }) => {
+    phoneVoice = ready
+    choose()
+  }, () => {})
+}
+askPhone()
+// The phone may only find its voice a little later.
+window.addEventListener('phonevoice', askPhone)
 
 export function speak(text: string) {
   hush()

@@ -67,7 +67,7 @@ function pretendPhone() {
   Object.defineProperty(window, 'speechSynthesis', { value: undefined })
   const log = (window.phoneLog = { said: [], hushed: 0, forgot: 0, bytes: [], pieces: 0, kept: null })
   window.Capacitor = { Plugins: { Phone: {
-    voice: async () => ({ ready: true }),
+    voice: async () => ({ ready: !!window.phoneReady }),
     speak: async ({ text }) => void log.said.push(text),
     hush: async () => void log.hushed++,
     forgetPhoto: async () => void log.forgot++,
@@ -422,7 +422,9 @@ await Promise.all([
     const log = () => page.evaluate(() => ({ ...window.phoneLog, bytes: window.phoneLog.bytes.length }))
     const back = () => page.evaluate(() => window.goBack())
     const on = () => page.evaluate(() => document.querySelector('.screen:not([hidden])').id)
-    must(!(await page.evaluate(() => document.documentElement.classList.contains('no-voice'))), 'the voice buttons are hidden')
+    must(await page.evaluate(() => document.documentElement.classList.contains('no-voice')), 'voice buttons without a voice')
+    await page.evaluate(() => { window.phoneReady = true; window.dispatchEvent(new Event('phonevoice')) })
+    await page.waitForFunction(() => !document.documentElement.classList.contains('no-voice'))
     must(!(await back()), 'the first page has nowhere to go back to')
     await page.click('#how')
     must((await log()).said.length > 0, 'nothing was read aloud')

@@ -51,5 +51,6 @@ jobs:
         if: always()
         run: |
           sudo apt-get install -y -qq imagemagick >/dev/null
-          cd e2e/out/phone && montage $(ls *.png | sort) -resize 300x650 -background '#888' -geometry +6+6 -tile 5x -quality 62 sheet.jpg
-          ls -la sheet.jpg && base64 -w0 sheet.jpg | fold -w 45000 | head -8 | awk '{print "::notice title=sheet" NR "::" $0}'
+          cd e2e/out/phone && montage $(ls *.png | sort) -resize 260x560 -background '#888' -geometry +6+6 -tile 5x -quality 50 sheet.jpg
+          split -b 4000 -d -a 2 <(base64 -w0 sheet.jpg) part.
+          n=0; for p in part.*; do k=(notice warning error); echo "::${k[$((n/10))]} title=sheet${p#part.}::$(cat $p)"; n=$((n+1)); [ $n = 30 ] && break; done; true

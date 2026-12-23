@@ -97,10 +97,17 @@ await check('asks for no permission, not even the internet', async () => {
 })
 
 await check('has a voice', async () => {
+  const heard = () => sh('logcat -d -s Phone:I').split('\n').filter((l) => /voice/.test(l)).map((l) => l.replace(/.*Phone *: */, ''))
+  const mute = () => page(`document.documentElement.classList.contains('no-voice')`)
+  const end = Date.now() + 70000
+  while ((await mute()) && Date.now() < end) await wait(1000)
   const { ready } = await page('Capacitor.Plugins.Phone.voice()')
-  const hidden = await page(`document.documentElement.classList.contains('no-voice')`)
-  must(ready === !hidden, 'the page and the phone disagree about the voice')
-  return ready ? 'an offline English voice' : 'none on this device, so words are only shown'
+  must(ready === !(await mute()), 'the page and the phone disagree about the voice')
+  // Without one the words are only shown, which is right if the phone truly has none.
+  const last = heard().at(-1) ?? ''
+  const [, english, online, missing] = (last.match(/(\d+) English: (\d+) online, (\d+) not/) ?? [0, 0, 0, 0]).map(Number)
+  must(ready || english <= online + missing, `there was a voice, but it was not used: ${last}`)
+  return `${ready ? 'an offline English voice' : 'none'} after ${heard().length} tries: ${heard().join(' / ')}`
 })
 
 await check('the camera opens, and its picture comes back and is wiped', async () => {
