@@ -71,6 +71,7 @@ Tệp ra ở `android/app/build/outputs/apk/debug/app-debug.apk`, cài được 
 
 - **Không xin quyền nào, kể cả Internet**, nên tranh không thể rời khỏi máy. Ảnh do app máy ảnh của điện thoại chụp; tệp ảnh bị xóa ngay khi game đọc xong.
 - `Phone.java` và `src/ui/phone.ts` lo những việc trang web trong app không tự làm được: đọc to bằng giọng có sẵn trong máy, cất phim vào `Movies/Page Jumper` (Android 10 trở lên), xóa ảnh, nút quay lại.
+- `node e2e/phone.mjs` cài app lên máy ảo hoặc điện thoại đang bật gỡ lỗi rồi tự chơi: camera, giọng đọc, chơi, lưu phim, xoay máy, nút quay lại. GitHub Actions chạy việc này trên Android 14 và 16 mỗi khi code đổi; ảnh màn hình và tệp cài nằm ở mục Artifacts của lượt chạy.
 - Bản này ký bằng khóa thử của từng máy build. Cài bản build ở máy khác thì phải gỡ bản cũ trước. Lên store cần khóa riêng và mã app khác.
 
 ## Mã nguồn
