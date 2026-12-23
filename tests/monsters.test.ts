@@ -1,0 +1,99 @@
+import { describe, expect, test } from 'vitest'
+import { makeWorld, shift, start, step, type Input, type World } from '../src/game/physics'
+import { CLASSIC, randomDrawing, sampleDrawing, type Drawing, type Stroke } from '../src/synth/drawing'
+import { toImg } from '../src/synth/photo'
+import { readInk } from '../src/vision/ink'
+import { background, buildLevel } from '../src/vision/level'
+import { canWin } from './solver'
+
+const line = (role: keyof typeof CLASSIC, pts: number[][], width = 13): Stroke => ({ color: CLASSIC[role], width, pts: pts.map(([x, y]) => ({ x, y })) })
+const FRAME = [line('black', [[40, 40], [240, 40], [240, 250], [40, 250], [40, 40]], 9), line('black', [[140, 70], [140, 210]], 40)]
+const GROUND = line('black', [[8, 780], [1192, 780]])
+const load = (...strokes: Stroke[]) => buildLevel(readInk(toImg({ w: 1200, h: 849, strokes: [...FRAME, ...strokes], truth: [], frame: { x: 0, y: 0, w: 0, h: 0 } } satisfies Drawing)))
+const idle: Input = { left: false, right: false, jump: false }
+
+/** Everywhere the first monster goes in 20 seconds. */
+function roam(w: World, i = w.things.findIndex((t) => t.kind === 'monster')) {
+  const s = start(w)
+  const xs: number[] = []
+  const ys: number[] = []
+  let fastest = 0
+  for (let t = 0; t < 2400; t++) {
+    step(w, s, idle)
+    const at = shift(w, s, i)
+    if (xs.length) fastest = Math.max(fastest, Math.hypot(at.x - xs.at(-1)!, at.y - ys.at(-1)!) * 120)
+    xs.push(at.x)
+    ys.push(at.y)
+  }
+  const span = (v: number[]) => Math.max(...v) - Math.min(...v)
+  return { wide: span(xs), tall: span(ys), min: Math.min(...xs), max: Math.max(...xs), fastest }
+}
+const blob = (x: number, y: number, size: number) => line('red', [[x, y], [x, y + 1]], size)
+
+describe('monsters have character', () => {
+  test('one standing on the ground walks to and fro', () => {
+    const r = roam(makeWorld(load(GROUND, blob(700, 745, 55))))
+    expect(r.wide).toBeGreaterThan(80)
+    expect(r.wide).toBeLessThan(200)
+    expect(r.tall).toBeLessThan(12)
+  })
+  test('one in the air flies up and down', () => {
+    const r = roam(makeWorld(load(GROUND, blob(700, 400, 55))))
+    expect(r.wide).toBeLessThan(1)
+    expect(r.tall).toBeGreaterThan(50)
+  })
+  test('small ones are faster than big ones', () => {
+    const small = roam(makeWorld(load(GROUND, blob(700, 755, 34)))).fastest
+    const big = roam(makeWorld(load(GROUND, blob(700, 700, 140)))).fastest
+    expect(small).toBeGreaterThan(big * 1.7)
+    expect(small).toBeLessThan(130) // slower than a running hero by far
+  })
+  test('a wide row of spikes stays put', () => {
+    const r = roam(makeWorld(load(GROUND, line('red', [[600, 760], [780, 760]], 30))))
+    expect(r.wide + r.tall).toBe(0)
+  })
+  test('one on a step turns round before the edge', () => {
+    const w = makeWorld(load(GROUND, line('black', [[600, 560], [800, 560]]), blob(700, 527, 55)))
+    const { box } = w.things[0]
+    const r = roam(w)
+    expect(r.wide).toBeGreaterThan(20)
+    expect(box.x + r.min).toBeGreaterThan(580)
+    expect(box.x + box.w + r.max).toBeLessThan(820)
+  })
+  test('one follows the slope it stands on', () => {
+    const r = roam(makeWorld(load(line('black', [[8, 780], [500, 780], [1192, 640]]), blob(800, 685, 50))))
+    expect(r.tall).toBeGreaterThan(8)
+  })
+  test('one never walks to where the hero starts', () => {
+    const w = makeWorld(load(GROUND, blob(250, 745, 55)))
+    const { box } = w.things[0]
+    const s = start(w)
+    for (let t = 0; t < 2400; t++) step(w, s, idle)
+    expect(s.status).toBe('play')
+    expect(box.x + roam(w).min).toBeGreaterThan(w.spawn.x + w.half)
+  })
+  test('the ground stays whole where one walks away', () => {
+    // Red drawn right over the line leaves no black there.
+    const l = load(GROUND, blob(700, 765, 60))
+    const w = makeWorld(l)
+    const row = (x: number) => {
+      for (let y = 760; y < 800; y += w.cell) if (w.solid[Math.floor(y / w.cell) * w.cols + Math.floor(x / w.cell)]) return true
+      return false
+    }
+    for (let x = 640; x < 760; x += 6) expect(row(x), `ground at ${x}`).toBe(true)
+    const bg = background(l)
+    let dark = 0
+    for (let y = 760; y < 800; y++) if (bg.data[(y * bg.w + 700) * 4] < 110) dark++
+    expect(dark).toBeGreaterThan(5)
+  })
+  test('lessons can ask for monsters that stand still', () => {
+    const r = roam(makeWorld(load(GROUND, blob(700, 745, 55)), { still: true }))
+    expect(r.wide + r.tall).toBe(0)
+  })
+})
+
+describe('pages stay winnable with moving monsters', () => {
+  test('the sample', () => expect(canWin(makeWorld(buildLevel(readInk(toImg(sampleDrawing())))))).toBe(true))
+  for (let seed = 1; seed <= 12; seed++)
+    test(`random page ${seed}`, () => expect(canWin(makeWorld(buildLevel(readInk(toImg(randomDrawing(seed))))))).toBe(true))
+})

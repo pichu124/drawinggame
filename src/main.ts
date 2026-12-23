@@ -192,11 +192,9 @@ function start(level: Level, back: ScreenName, asLesson = -1) {
   lesson = asLesson
   $('won').hidden = true
   $('play').style.setProperty('--ar', String(level.w / level.h))
-  running = playLevel(
-    $('stage'),
-    level,
-    input,
-    (r) => {
+  running = playLevel($('stage'), level, input, {
+    still: lesson >= 0,
+    onReport: (r) => {
       const l = LESSONS[lesson]
       $('score').textContent = l
         ? `Lesson ${lesson + 1} of ${LESSONS.length}`
@@ -213,10 +211,10 @@ function start(level: Level, back: ScreenName, asLesson = -1) {
       coach('')
       cheer = window.setTimeout(() => finish(r.tries), 2100) // time for the page to dance
     },
-    (e) => {
+    onEvent: (e) => {
       if (e.type === 'lost') lost(e.how)
     },
-  )
+  })
   const l = LESSONS[lesson]
   if (l) coach(l.say, l.keys)
   else nextTip()

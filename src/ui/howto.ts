@@ -11,7 +11,7 @@ const WORDS: Record<Part, { pen: string; say: string }> = {
   hero: { pen: 'black', say: 'Draw your hero inside the square. It can be anyone. Don’t touch the sides!' },
   ground: { pen: 'black', say: 'Black is ground. Draw a long line at the bottom. Add some steps, about one hand high.' },
   treasure: { pen: 'blue', say: 'Blue is treasure. Put some on the steps.' },
-  monster: { pen: 'red', say: 'Red is a monster. Put it on the ground, with room to jump over it.' },
+  monster: { pen: 'red', say: 'Red is a monster. On the ground it walks. In the sky it flies! Leave room to jump over it.' },
   spring: { pen: 'green', say: 'Green is a spring. Draw a zigzag on the ground, or in a gap.' },
 }
 const LAST = 'All done! Put your page flat on a table. Take a photo of the whole page.'

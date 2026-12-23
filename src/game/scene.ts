@@ -1,7 +1,7 @@
 import { AUTO, Game, Scale, Scene, type GameObjects } from 'phaser'
 import { background, type Level, type Thing } from '../vision/level'
 import { toCanvas } from '../ui/canvas'
-import { DT, makeWorld, start, step, type Event, type Input, type State, type World } from './physics'
+import { DT, makeWorld, shift, start, step, type Event, type Input, type State, type World } from './physics'
 import { play } from './sound'
 
 const PEN = { red: 0xe0252f, green: 0x178a43, blue: 0x1c5fd4, black: 0x1f1c26 }
@@ -27,15 +27,21 @@ export interface Running {
   peek(): { x: number; y: number; status: string; mood: Mood }
 }
 
+export interface Setup {
+  onReport: (r: Report) => void
+  onEvent?: (e: Event) => void
+  /** Monsters stay where they were drawn. */
+  still?: boolean
+}
+
 /** Play a level inside `parent`. `input` is read on every tick. */
 export function playLevel(
   parent: HTMLElement,
   level: Level,
   input: Input,
-  onReport: (r: Report) => void,
-  onEvent: (e: Event) => void = () => {},
+  setup: Setup,
 ): Running {
-  const scene = new PageScene(level, input, onReport, onEvent)
+  const scene = new PageScene(level, input, setup)
   const game = new Game({
     type: AUTO,
     parent,
@@ -73,11 +79,10 @@ class PageScene extends Scene {
   constructor(
     private level: Level,
     private keys: Input,
-    private onReport: (r: Report) => void,
-    private onEvent: (e: Event) => void,
+    private setup: Setup,
   ) {
     super('page')
-    this.world = makeWorld(level)
+    this.world = makeWorld(level, setup)
     this.state = start(this.world)
   }
 
@@ -176,6 +181,13 @@ class PageScene extends Scene {
       .setRotation(Math.sin(u * Math.PI) * 0.2)
   }
 
+  /** The middle of a thing, wherever it is by now. */
+  private middle(i: number) {
+    const { box } = this.world.things[i]
+    const by = shift(this.world, this.state, i)
+    return { x: box.x + box.w / 2 + by.x, y: box.y + box.h / 2 + by.y }
+  }
+
   /** The nearest thing of a kind that is still there, and how far away its middle is. */
   private nearest(kind: Thing['kind']) {
     const { state: s, world } = this
@@ -183,7 +195,7 @@ class PageScene extends Scene {
     let far = Infinity
     world.things.forEach((t, i) => {
       if (t.kind !== kind || s.taken[i]) return
-      const d = Math.hypot(t.box.x + t.box.w / 2 - s.x, t.box.y + t.box.h / 2 - (s.y - world.tall / 2)) - Math.max(t.box.w, t.box.h) / 2
+      const d = Math.hypot(this.middle(i).x - s.x, this.middle(i).y - (s.y - world.tall / 2)) - Math.max(t.box.w, t.box.h) / 2
       if (d < far) (far = d), (best = i)
     })
     return { i: best, far }
@@ -205,7 +217,7 @@ class PageScene extends Scene {
 
   private report() {
     const { things } = this.world
-    this.onReport({
+    this.setup.onReport({
       collected: things.filter((t, i) => t.kind === 'treasure' && this.state.taken[i]).length,
       total: things.filter((t) => t.kind === 'treasure').length,
       tries: this.tries,
@@ -216,7 +228,7 @@ class PageScene extends Scene {
   private show(e: Event) {
     const { state, art } = this
     if (e.type === 'collect') this.searching = 5
-    this.onEvent(e)
+    this.setup.onEvent?.(e)
     if (e.type === 'jump') {
       play('jump')
       this.squash = -0.22
@@ -296,8 +308,7 @@ class PageScene extends Scene {
           hop = Math.max(0, Math.sin(this.idle * 5) - 0.55) * 34
         }
       } else if (this.mood === 'scared' && !this.calm) {
-        const { box } = world.things[danger.i]
-        const away = box.x + box.w / 2 < s.x ? 1 : -1
+        const away = this.middle(danger.i).x < s.x ? 1 : -1
         x += Math.sin(this.clock * 48) * 2.2
         turn += away * 0.12
         k -= 0.07
@@ -311,6 +322,14 @@ class PageScene extends Scene {
       hero.setFlipX(face < 0)
       hero.setRotation(turn)
     }
+    this.level.things.forEach(({ kind, box }, i) => {
+      if (kind !== 'monster' || s.status === 'won') return
+      const by = shift(world, s, i)
+      const tremble = this.calm || i !== danger.i || danger.far > 120 ? 0 : Math.sin(this.clock * 40) * 2
+      // Walkers waddle.
+      const waddle = world.things[i].move?.kind === 'walk' && !this.calm ? Math.sin(by.x * 0.22) * 0.07 : 0
+      this.art[i].setPosition(box.x + box.w / 2 + by.x + tremble, box.y + box.h + by.y).setRotation(waddle)
+    })
     if (this.calm) return
     this.art.forEach((a, i) => {
       const { kind, box } = this.level.things[i]
@@ -319,7 +338,8 @@ class PageScene extends Scene {
       if (s.status === 'won') {
         if (this.tweens.isTweening(a)) return
         const b = beat + i * 0.9
-        a.setPosition(x, y - Math.abs(Math.sin(b)) * 24).setRotation(Math.sin(b) * 0.22).setScale(1)
+        const by = shift(world, s, i)
+        a.setPosition(x + by.x, y + by.y - Math.abs(Math.sin(b)) * 24).setRotation(Math.sin(b) * 0.22).setScale(1)
         return
       }
       if (s.taken[i] || this.tweens.isTweening(a)) return
@@ -329,7 +349,6 @@ class PageScene extends Scene {
       if (kind === 'treasure') a.setRotation(Math.sin(t * 2) * (0.07 + close * 0.14)).setScale(1 + Math.sin(t * 1.3) * 0.04 + close * 0.12)
       if (kind === 'monster') {
         const puff = 1 + close * 0.14
-        a.setPosition(x + Math.sin(this.clock * 40) * 2 * close, y).setRotation(0)
         a.setScale((1 - Math.sin(t * 1.6) * 0.03) * puff, (1 + Math.sin(t * 1.6) * 0.06) * puff)
       }
     })

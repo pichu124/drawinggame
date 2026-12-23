@@ -26,10 +26,19 @@ export interface Input {
   jump: boolean
 }
 
+/**
+ * How a monster moves. It depends only on the time, so a run can be played back exactly.
+ * Walkers go between `lo` and `hi`, `lift` being the ground's height at each step.
+ */
+export type Move =
+  | { kind: 'walk'; lo: number; hi: number; speed: number; lift: Float32Array }
+  | { kind: 'fly'; up: number; down: number; speed: number }
+
 export interface Body {
   kind: Kind
   box: Rect
   mask: Uint8Array
+  move?: Move
 }
 
 export interface World {
@@ -52,6 +61,8 @@ export interface World {
 }
 
 export interface State {
+  /** Seconds since the start. */
+  t: number
   x: number
   /** Where the feet are. */
   y: number
@@ -72,7 +83,12 @@ export type Event =
   | { type: 'lost'; how: 'monster' | 'fell' }
   | { type: 'bounce' | 'collect'; thing: number }
 
-export function makeWorld(level: Level): World {
+export interface Options {
+  /** Monsters stay where they were drawn. */
+  still?: boolean
+}
+
+export function makeWorld(level: Level, { still }: Options = {}): World {
   const { w, h, cell, cols, rows, solid } = level
   const wall = new Uint8Array(cols * rows)
   for (let x = 0; x < cols; x++)
@@ -95,12 +111,13 @@ export function makeWorld(level: Level): World {
     floor: paperIsFloor(level),
   }
   world.spawn = findSpawn(world, level.frame ?? level.hero?.box ?? { x: w * 0.04, y: 0, w: w * 0.1, h: h * 0.14 })
+  if (!still) for (const t of world.things) if (t.kind === 'monster') t.move = moveFor(world, t)
   return world
 }
 
 export function start(world: World): State {
   return {
-    ...world.spawn, vx: 0, vy: 0, grounded: false, coyote: 0, buffer: 0, held: false, rising: false, face: 1,
+    t: 0, ...world.spawn, vx: 0, vy: 0, grounded: false, coyote: 0, buffer: 0, held: false, rising: false, face: 1,
     taken: world.things.map(() => false), status: 'play',
   }
 }
@@ -109,6 +126,7 @@ export function start(world: World): State {
 export function step(world: World, s: State, input: Input): Event[] {
   if (s.status !== 'play') return []
   const events: Event[] = []
+  s.t += DT
 
   const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0)
   if (dir) s.face = dir as 1 | -1
@@ -143,8 +161,9 @@ export function step(world: World, s: State, input: Input): Event[] {
   for (let i = 0; i < world.things.length; i++) {
     if (s.taken[i]) continue
     const t = world.things[i]
+    const by = shift(world, s, i)
     if (t.kind === 'treasure') {
-      if (touches(world, s, t, 1.15, 0, 1) < 1) continue
+      if (touches(world, s, t, by, 1.15, 0, 1) < 1) continue
       s.taken[i] = true
       events.push({ type: 'collect', thing: i })
       if (world.things.every((o, k) => o.kind !== 'treasure' || s.taken[k])) {
@@ -153,11 +172,11 @@ export function step(world: World, s: State, input: Input): Event[] {
         return events
       }
     } else if (t.kind === 'monster') {
-      if (touches(world, s, t, 0.75, 0.04, 0.9) < 6) continue
+      if (touches(world, s, t, by, 0.75, 0.04, 0.9) < 6) continue
       s.status = 'lost'
       events.push({ type: 'lost', how: 'monster' })
       return events
-    } else if (s.vy >= 0 && touches(world, s, t, 0.8, 0, 0.4) >= 4) {
+    } else if (s.vy >= 0 && touches(world, s, t, by, 0.8, 0, 0.4) >= 4) {
       s.vy = -SPRING
       s.grounded = false
       s.rising = false
@@ -171,6 +190,85 @@ export function step(world: World, s: State, input: Input): Event[] {
     events.push({ type: 'lost', how: 'fell' })
   }
   return events
+}
+
+const spot = { x: 0, y: 0 }
+/** How far a thing has moved from where it was drawn. The answer is reused by the next call. */
+export function shift(world: World, s: State, i: number): { x: number; y: number } {
+  spot.x = spot.y = 0
+  const m = world.things[i].move
+  if (m?.kind === 'walk') {
+    // To and fro at a steady pace, starting from the drawn place.
+    const span = m.hi - m.lo
+    const d = (s.t * m.speed - m.lo) % (span * 2)
+    const along = d < span ? d : span * 2 - d
+    spot.x = m.lo + along
+    const a = Math.floor(along)
+    spot.y = m.lift[a] + ((m.lift[a + 1] ?? m.lift[a]) - m.lift[a]) * (along - a)
+  } else if (m?.kind === 'fly') {
+    const mid = (m.down - m.up) / 2
+    const reach = (m.down + m.up) / 2
+    spot.y = mid + reach * Math.sin((s.t * m.speed) / reach - Math.asin(mid / reach))
+  }
+  return spot
+}
+
+const ROAM = 85
+const SOAR = 85
+
+/** The drawing decides: on the ground it walks, in the air it flies, a row of spikes stays. Small is quick, big is slow. */
+function moveFor(world: World, t: Body): Move | undefined {
+  const { box } = t
+  if (box.w > box.h * 2.2) return
+  const speed = Math.min(105, Math.max(28, 4200 / Math.sqrt(box.w * box.h)))
+  const cx = box.x + box.w / 2
+  const foot = box.y + box.h
+  const groundAt = (x: number, from: number, to: number) => surface(world, x, from, to) ?? (world.floor && to >= world.h - 2 && from <= world.h - 2 ? world.h - 2 : null)
+
+  const home = groundAt(cx, foot - Math.min(34, box.h * 0.5), foot + 22)
+  if (home !== null) {
+    const others = world.things.filter((o) => o !== t && o.kind !== 'treasure')
+    const feet = box.w * 0.32
+    const free = (d: number, y: number) => {
+      const x0 = box.x + d
+      const x1 = x0 + box.w
+      if (x0 < 4 || x1 > world.w - 4) return false
+      if (x1 > world.spawn.x - world.half - 60 && x0 < world.spawn.x + world.half + 60) return false
+      if (groundAt(cx + d - feet, y - 22, y + 22) === null || groundAt(cx + d + feet, y - 22, y + 22) === null) return false
+      if (others.some((o) => x1 > o.box.x - 14 && x0 < o.box.x + o.box.w + 14 && foot > o.box.y && box.y < o.box.y + o.box.h)) return false
+      const col = Math.floor((d < 0 ? x0 : x1) / world.cell)
+      for (let r = Math.floor((y - box.h) / world.cell); r < Math.floor((y - STEP_UP) / world.cell); r++) if (isSet(world, world.wall, col, r)) return false
+      return true
+    }
+    const go = (dir: 1 | -1) => {
+      const lift: number[] = []
+      let y = home
+      for (let d = 1; d <= ROAM; d++) {
+        const next = groundAt(cx + d * dir, y - 14, y + 14)
+        if (next === null || !free(d * dir, next)) break
+        y = next
+        lift.push(y - home)
+      }
+      return lift
+    }
+    const left = go(-1)
+    const right = go(1)
+    if (left.length + right.length >= 24) {
+      const rough = [...left.reverse(), 0, ...right]
+      // The ground is made of small steps, so smooth them out.
+      const lift = Float32Array.from(rough, (_, i) => {
+        const near = rough.slice(Math.max(0, i - 9), i + 10)
+        return near.reduce((a, b) => a + b, 0) / near.length
+      })
+      return { kind: 'walk', lo: -left.length, hi: right.length, speed, lift }
+    }
+    if (left.length + right.length > 0) return
+  }
+
+  const below = groundAt(cx, foot, world.h) ?? world.h
+  const down = Math.max(0, Math.min(SOAR / 2, below - foot - 12))
+  const up = Math.max(0, Math.min(SOAR - down, box.y - 6))
+  return up + down >= 30 ? { kind: 'fly', up, down, speed } : undefined
 }
 
 const isSet = (world: World, grid: Uint8Array, col: number, row: number) =>
@@ -245,14 +343,16 @@ function moveDown(world: World, s: State, dy: number, events: Event[]) {
 }
 
 /** How many sample points of the hero's body lie on the thing. `low` and `high` pick a slice, measured up from the feet. */
-function touches(world: World, s: State, t: Body, widen: number, low: number, high: number): number {
-  const x0 = Math.max(t.box.x, s.x - world.half * widen)
-  const x1 = Math.min(t.box.x + t.box.w - 1, s.x + world.half * widen)
-  const y0 = Math.max(t.box.y, s.y - world.tall * high)
-  const y1 = Math.min(t.box.y + t.box.h - 1, s.y - world.tall * low)
+function touches(world: World, s: State, t: Body, by: { x: number; y: number }, widen: number, low: number, high: number): number {
+  const left = t.box.x + by.x
+  const top = t.box.y + by.y
+  const x0 = Math.max(left, s.x - world.half * widen)
+  const x1 = Math.min(left + t.box.w - 1, s.x + world.half * widen)
+  const y0 = Math.max(top, s.y - world.tall * high)
+  const y1 = Math.min(top + t.box.h - 1, s.y - world.tall * low)
   let n = 0
   for (let y = y0; y <= y1; y += 3)
-    for (let x = x0; x <= x1; x += 3) n += t.mask[Math.floor(y - t.box.y) * t.box.w + Math.floor(x - t.box.x)]
+    for (let x = x0; x <= x1; x += 3) n += t.mask[Math.floor(y - top) * t.box.w + Math.floor(x - left)]
   return n
 }
 

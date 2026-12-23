@@ -304,8 +304,13 @@ await Promise.all([
     await shot('alive-waking')
     await mood('looking')
     await page.keyboard.down('ArrowRight')
-    await page.waitForFunction(() => window.running.peek().x > 440)
+    await page.waitForFunction(() => window.running.peek().x > 330)
     await page.keyboard.up('ArrowRight')
+    // Small steps, so a slow computer cannot run into the spikes.
+    for (let i = 0; i < 40 && (await page.evaluate(() => window.running.peek().mood)) !== 'scared'; i++) {
+      await page.keyboard.press('ArrowRight', { delay: 40 })
+      await page.waitForTimeout(120)
+    }
     await mood('scared')
     await shot('alive-scared')
     await page.keyboard.down('ArrowRight')

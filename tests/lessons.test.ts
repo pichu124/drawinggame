@@ -8,7 +8,7 @@ import { buildLevel } from '../src/vision/level'
 import { canWin } from './solver'
 
 const idle: Input = { left: false, right: false, jump: false }
-const worlds = LESSONS.map((l) => makeWorld(buildLevel(readInk(toImg(l.drawing())))))
+const worlds = LESSONS.map((l) => makeWorld(buildLevel(readInk(toImg(l.drawing()))), { still: true }))
 /** Hold the given buttons for a while and see how it ends. */
 const hold = (i: number, input: Input, seconds = 6) => {
   const s = start(worlds[i])
