@@ -1,4 +1,4 @@
-import { NONE, type Ink, type Rect } from '../vision/image'
+import { NONE, RED, GREEN, type Ink, type Rect } from '../vision/image'
 import { nearestInk, recolor, turnInk, type InkPage } from '../vision/ink'
 import { buildLevel, type Level } from '../vision/level'
 import { toCanvas } from './canvas'
@@ -6,9 +6,6 @@ import { PENS, penHtml } from './pens'
 import { speak } from './voice'
 
 const $ = (id: string) => document.getElementById(id)!
-
-/** In a book, a page without treasure is won by crossing it. */
-const BARE = 'No blue treasure on this page. Just get to the right side!'
 
 /** Shows what was read, one colour at a time, and lets anyone put mistakes right. */
 export class Review {
@@ -18,8 +15,11 @@ export class Review {
   private heroBox: Rect | undefined
   private picking = false
   private guest = false
-  private inBook = false
   private tapped: { x: number; y: number } | null = null
+  /** The page before the last change, to put it back. */
+  private before: { ink: InkPage; box: Rect | undefined } | null = null
+  /** The thing chosen with the keyboard. */
+  private chosen = -1
   private timers: number[] = []
 
   constructor() {
@@ -36,11 +36,23 @@ export class Review {
       }
     for (const b of $('swatches').querySelectorAll<HTMLElement>('[data-to]'))
       b.onclick = () => {
-        if (this.tapped) recolor(this.level.ink, this.tapped.x, this.tapped.y, Number(b.dataset.to) as Ink)
+        if (this.tapped) {
+          const { ink } = this.level
+          this.remember({ ink: { ...ink, label: ink.label.slice(), clean: { ...ink.clean, data: ink.clean.data.slice() as typeof ink.clean.data } }, box: this.heroBox })
+          recolor(this.level.ink, this.tapped.x, this.tapped.y, Number(b.dataset.to) as Ink)
+        }
         this.rebuild(this.level.ink)
       }
+    $('undo').onclick = () => {
+      if (!this.before) return
+      const { ink, box } = this.before
+      this.heroBox = box
+      this.remember(null)
+      this.rebuild(ink)
+    }
     $('turn').onclick = () => {
       this.heroBox = undefined
+      this.remember(null)
       this.rebuild(turnInk(this.level.ink))
       this.art.scrollIntoView({ block: 'nearest' })
       this.pick(!this.level.hero && !this.guest)
@@ -48,6 +60,7 @@ export class Review {
     $('pick-hero').onclick = () => this.pick(!this.picking)
 
     let from: { x: number; y: number } | null = null
+    let down: { x: number; y: number } | null = null
     const at = (e: PointerEvent) => {
       const r = this.art.getBoundingClientRect()
       return { x: ((e.clientX - r.left) / r.width) * this.level.w, y: ((e.clientY - r.top) / r.height) * this.level.h }
@@ -58,7 +71,8 @@ export class Review {
     })
     this.art.onpointerdown = (e) => {
       this.quiet()
-      if (!this.picking) return this.tap(at(e))
+      // A finger that goes on to scroll the page is not a tap.
+      if (!this.picking) return void (down = e.isPrimary ? { x: e.clientX, y: e.clientY } : null)
       this.art.setPointerCapture(e.pointerId)
       from = at(e)
     }
@@ -66,27 +80,27 @@ export class Review {
       if (from && this.picking) this.paint(boxOf(from, at(e)))
     }
     this.art.onpointerup = (e) => {
-      if (!from || !this.picking) return
+      if (!this.picking) {
+        if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 12) this.tap(at(e))
+        down = null
+        return
+      }
+      if (!from) return
       const box = boxOf(from, at(e))
       from = null
       if (box.w < 30 || box.h < 30) return this.paint()
-      this.heroBox = box
-      this.pick(false)
-      this.rebuild(this.level.ink)
-      if (!this.level.hero) {
-        this.heroBox = undefined
-        this.rebuild(this.level.ink)
-        this.pick(true)
-      } else this.say('That’s the hero!')
+      this.choose(box)
     }
-    this.art.onpointercancel = () => (from = null)
+    this.art.onpointercancel = () => (from = down = null)
+    this.art.onkeydown = (e) => this.key(e)
   }
 
   /** `note` is said in place of the tour of the colours. `guest`: the hero comes from an earlier page. */
-  open(level: Level, { note = '', guest = false, inBook = false } = {}) {
+  open(level: Level, { note = '', guest = false } = {}) {
     this.level = level
     this.guest = guest
-    this.inBook = inBook
+    this.remember(null)
+    this.chosen = -1
     this.heroBox = level.picked
     this.picking = false
     $('caption').textContent = ''
@@ -95,6 +109,7 @@ export class Review {
     if (!level.hero && !guest) {
       this.light(NONE)
       this.pick(true)
+      if (note) this.say(`${note} Drag a box around the hero.`)
       return
     }
     this.light(NONE)
@@ -107,7 +122,7 @@ export class Review {
 
   /** Back from playing: keep every correction that was made. */
   resume() {
-    this.closeChange()
+    this.pick(false)
     this.rest()
   }
 
@@ -120,8 +135,49 @@ export class Review {
   private rest() {
     this.light(NONE)
     this.say(
-      this.count(4) ? 'Ready? Tap a shape first if its colour is wrong.' : this.inBook ? BARE : 'Nobody can win yet. Tap a shape to turn it into blue treasure.',
+      this.count(4) ? 'Ready? Tap a shape first if its colour is wrong.' : 'No blue treasure here. Tap a shape to make it blue, or just get to the right side!',
     )
+  }
+
+  private remember(before: typeof this.before) {
+    this.before = before
+    $('undo').hidden = !before
+  }
+
+  /** Without a finger or a mouse: the arrow keys go from shape to shape, Enter chooses. */
+  private key(e: KeyboardEvent) {
+    const { things, ink } = this.level
+    const go = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
+    if (!things.length || (!go && e.key !== 'Enter')) return
+    e.preventDefault()
+    this.quiet()
+    if (go) {
+      this.chosen = (this.chosen + go + things.length) % things.length
+      const { kind, box } = things[this.chosen]
+      this.lit = NONE
+      this.paint(box)
+      const pen = PENS.find((p) => p.ink === (kind === 'monster' ? RED : kind === 'spring' ? GREEN : 4))!
+      return this.say(`${pen.name}, ${this.chosen + 1} of ${things.length}. Press Enter to choose it.`)
+    }
+    const t = things[this.chosen]
+    if (!t) return
+    if (this.picking) return this.choose({ ...t.box })
+    const i = t.mask.findIndex((v, k) => !!v && !!ink.label[(t.box.y + Math.floor(k / t.box.w)) * ink.w + t.box.x + (k % t.box.w)])
+    if (i < 0) return
+    this.tap({ x: t.box.x + (i % t.box.w), y: t.box.y + Math.floor(i / t.box.w) })
+    $('swatches').querySelector('button')!.focus()
+  }
+
+  /** The hero is in this box. */
+  private choose(box: Rect) {
+    this.heroBox = box
+    this.pick(false)
+    this.rebuild(this.level.ink)
+    if (!this.level.hero) {
+      this.heroBox = undefined
+      this.rebuild(this.level.ink)
+      this.pick(true)
+    } else this.say('That’s the hero!')
   }
 
   private pick(on: boolean) {
@@ -140,6 +196,7 @@ export class Review {
   private rebuild(ink: InkPage) {
     this.quiet()
     this.level = buildLevel(ink, { heroBox: this.heroBox, turn: false })
+    this.chosen = -1
     this.closeChange()
     this.rest()
   }
@@ -171,6 +228,7 @@ export class Review {
 
   /** Say something from outside, instead of the tour. */
   tell(text: string) {
+    if (this.picking) this.pick(false)
     this.quiet()
     this.say(text)
   }
@@ -184,7 +242,7 @@ export class Review {
     this.lit = ink
     for (const b of $('show').querySelectorAll<HTMLElement>('[data-ink]')) b.setAttribute('aria-pressed', String(Number(b.dataset.ink) === ink))
     const pen = PENS.find((p) => p.ink === ink)
-    if (pen) this.say(ink === 4 && this.inBook && !this.count(4) ? BARE : pen.found(this.count(ink)))
+    if (pen) this.say(pen.found(this.count(ink)))
     this.paint()
   }
 

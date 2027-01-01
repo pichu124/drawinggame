@@ -12,6 +12,11 @@ const SMALL = 360
  * sides to each, and keep the one that looks most like a sheet on a table.
  */
 export function findSheet(photo: Img): Quad | null {
+  return findPage(photo)?.quad ?? null
+}
+
+/** The same, and whether one side may be the edge of a shadow that lies across the paper. */
+export function findPage(photo: Img): { quad: Quad; shadow: boolean } | null {
   const scale = Math.min(1, SMALL / Math.max(photo.w, photo.h))
   const w = Math.max(8, Math.round(photo.w * scale))
   const h = Math.max(8, Math.round(photo.h * scale))
@@ -33,29 +38,72 @@ export function findSheet(photo: Img): Quad | null {
   const blobs = masks.map((m) => biggestBlob(m, w, h))
   for (const [sx, sy] of [[0.5, 0.5], [0.4, 0.4], [0.6, 0.6]])
     for (const t of [3, 5, 8, 12, 18]) blobs.push(grow(flat, w, h, Math.floor(w * sx), Math.floor(h * sy), t))
+  blobs.push(...pairs(flat, w, h))
+  for (const t of [0.03, 0.06, 0.1, 0.16]) blobs.push(biggestBlob(sameTint(flat, lum, w, h, t), w, h))
 
-  let best: Pt[] | null = null
-  let bestScore = 0
+  const found: { quad: Pt[]; area: number; score: number }[] = []
+  const tried = new Set<string>()
   for (const blob of blobs) {
     if (!blob) continue
     let area = 0
-    for (const v of blob) area += v
-    if (area < w * h * 0.1) continue
+    let sum = 0
+    for (let i = 0; i < blob.length; i++) if (blob[i]) area++, (sum += i)
+    // Many ways of looking find the very same patch.
+    if (area < w * h * 0.1 || tried.has(`${area} ${sum}`)) continue
+    tried.add(`${area} ${sum}`)
     fillHoles(blob, w, h)
     const solid = spreadMask(spreadMask(blob, w, h, 3, 0), w, h, 3, 1)
     const quad = fitQuad(solid, w, h)
     if (!quad) continue
     const iou = overlap(solid, w, h, quad)
     if (iou < 0.9 || roughness(lum, solid, w, h) > 8) continue
-    const score = iou * iou * (0.4 + 0.6 * edgeContrast(flat, lum, w, h, quad))
-    if (score > bestScore) {
-      bestScore = score
-      best = quad
-    }
+    found.push({ quad, area, score: iou * iou * (0.4 + 0.6 * edgeContrast(flat, lum, w, h, quad)) })
   }
-  if (!best) return null
-  best = reachPastInk(best, flat, w, h)
-  return upright(best.map((p) => ({ x: (p.x * photo.w) / w, y: (p.y * photo.h) / h })))
+  if (!found.length) return null
+  let best = found.reduce((a, b) => (b.score > a.score ? b : a))
+  // One much larger that looks about as good is the better guess: the smaller may end at a shadow.
+  for (const f of found) if (f.area > best.area * 1.2 && f.score > best.score * 0.97) best = f
+  const { quad, shadow } = reachPastInk(best.quad, flat, w, h)
+  return { quad: upright(quad.map((p) => ({ x: (p.x * photo.w) / w, y: (p.y * photo.h) / h }))), shadow }
+}
+
+/**
+ * The clear edge of a shadow cuts the paper in two, and the table with it. So
+ * join every two of the largest smooth patches: one such pair is all the paper.
+ */
+function pairs(ch: Float32Array[], w: number, h: number): Uint8Array[] {
+  const seen = new Uint8Array(w * h)
+  const patches: { size: number; mask: Uint8Array }[] = []
+  for (let y = 4; y < h; y += 8)
+    for (let x = 4; x < w; x += 8) {
+      if (seen[y * w + x]) continue
+      const mask = grow(ch, w, h, x, y, 4)
+      let size = 0
+      for (let i = 0; i < mask.length; i++) if (mask[i]) (seen[i] = 1), size++
+      if (size > w * h * 0.03) patches.push({ size, mask })
+    }
+  patches.sort((a, b) => b.size - a.size)
+  const out: Uint8Array[] = []
+  for (let a = 0; a < Math.min(5, patches.length); a++)
+    for (let b = 0; b < a; b++) {
+      const both = patches[a].mask.map((v, i) => v | patches[b].mask[i])
+      out.push(spreadMask(spreadMask(both, w, h, 4, 1), w, h, 4, 0))
+    }
+  return out
+}
+
+/** A shadow makes paper darker but hardly changes its tint. This is everything of the paper's tint, lit or not. */
+function sameTint(ch: Float32Array[], lum: Float32Array, w: number, h: number, t: number): Uint8Array {
+  const out = new Uint8Array(w * h)
+  // The middle of the photo is paper, and the brightest part of it is lit paper.
+  let m = 0
+  for (let y = h >> 2; y < h - (h >> 2); y++)
+    for (let x = w >> 2; x < w - (w >> 2); x++) if (!m || lum[y * w + x] > lum[m]) m = y * w + x
+  const r = ch[0][m] / ch[1][m]
+  const b = ch[2][m] / ch[1][m]
+  for (let i = 0; i < out.length; i++)
+    if (lum[i] > lum[m] * 0.35 && Math.abs(ch[0][i] / ch[1][i] / r - 1) < t && Math.abs(ch[2][i] / ch[1][i] / b - 1) < t) out[i] = 1
+  return out
 }
 
 /** Put corners in order starting from the one nearest the top left. */
@@ -316,7 +364,7 @@ function roughness(lum: Float32Array, solid: Uint8Array, w: number, h: number): 
  * on along the two neighbouring sides: while there is still an edge on both of
  * them, there is still paper.
  */
-function reachPastInk(quad: Pt[], ch: Float32Array[], w: number, h: number): Pt[] {
+function reachPastInk(quad: Pt[], ch: Float32Array[], w: number, h: number): { quad: Pt[]; shadow: boolean } {
   const out = quad.map((p) => ({ ...p }))
   const cx = quad.reduce((s, p) => s + p.x, 0) / 4
   const cy = quad.reduce((s, p) => s + p.y, 0) / 4
@@ -348,16 +396,21 @@ function reachPastInk(quad: Pt[], ch: Float32Array[], w: number, h: number): Pt[
     }
     return { d: last, x: b.x + dx * last, y: b.y + dy * last }
   }
+  let shadow = false
   for (let i = 0; i < 4; i++) {
     const b = quad[i]
     const c = quad[(i + 1) % 4]
     const p = reach(quad[(i + 3) % 4], b)
     const q = reach(quad[(i + 2) % 4], c)
-    if (Math.min(p.d, q.d) < 5 || Math.abs(p.d - q.d) > 6 + Math.max(p.d, q.d) * 0.25) continue
+    if (Math.min(p.d, q.d) < 5) continue
+    if (Math.abs(p.d - q.d) > 6 + Math.max(p.d, q.d) * 0.25) {
+      if (Math.min(p.d, q.d) > 15) shadow = true
+      continue
+    }
     out[i] = { x: p.x, y: p.y }
     out[(i + 1) % 4] = { x: q.x, y: q.y }
   }
-  return out
+  return { quad: out, shadow }
 }
 
 /** 0 to 1: how clearly the paper stands out from what is just past each side. */
@@ -389,9 +442,17 @@ function edgeContrast(ch: Float32Array[], lum: Float32Array, w: number, h: numbe
       const p = iy * w + ix
       const q = oy * w + ox
       const diff = Math.max(Math.abs(ch[0][p] - ch[0][q]), Math.abs(ch[1][p] - ch[1][q]), Math.abs(ch[2][p] - ch[2][q]))
-      side += Math.min(1, diff / 30) * (lum[p] > lum[q] ? 1 : 0.4)
+      side += Math.min(shady(ch, p, q) ? 0.45 : 1, diff / 30) * (lum[p] > lum[q] ? 1 : 0.4)
     }
     total += side / n
   }
   return total / 4
+}
+
+/** Whether `q` has the tint of `p`, only darker, as paper has in a shadow. */
+function shady(ch: Float32Array[], p: number, q: number): boolean {
+  const left = ch.map((c) => c[q] / Math.max(1, c[p]))
+  const lo = Math.min(...left)
+  const hi = Math.max(...left)
+  return hi < 0.93 && lo > 0.35 && lo > hi * 0.8
 }

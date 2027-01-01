@@ -58,4 +58,7 @@ describe('missions after a win', () => {
       last = next
     }
   })
+  test('after a hard win nothing is asked for that makes it harder', () => {
+    for (let i = 0; i < 60; i++) expect(pickMission(before, undefined, true).pen).not.toBe('red')
+  })
 })

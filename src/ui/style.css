@@ -30,13 +30,15 @@ p { margin: 0; }
 a { color: inherit; }
 .lead { font-size: clamp(19px, 2vw, 24px); line-height: 1.3; }
 .small { font-size: 15px; }
-.update { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 18px; padding: 12px 16px; background: var(--paper, #fff); }
-.update[hidden] { display: none; }
-.update p { flex: 1 1 180px; margin: 0; }
+.update { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.update p { flex: 1 1 100%; }
+.update input { width: 4.5em; min-height: 48px; padding: 8px 10px 4px; border: 3px solid var(--ink); border-radius: 12px; background: var(--paper); color: var(--ink); font: inherit; font-size: 17px; }
 .error { background: var(--paper); border-left: 8px solid var(--red); padding: 10px 14px; }
 canvas { display: block; width: 100%; height: auto; }
 :focus-visible, label:focus-within { outline: 4px solid var(--blue); outline-offset: 3px; }
 
+/* A page zoomed with two fingers would stay zoomed in the game, with its buttons out of reach. */
+.screen:not(.log) { touch-action: pan-x pan-y; }
 .screen { min-height: 100dvh; max-width: 1240px; margin: 0 auto; padding: 24px 20px 32px; }
 .center { display: grid; justify-items: center; align-content: center; gap: 18px; text-align: center; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -125,7 +127,7 @@ button.pen { cursor: pointer; }
 /* Review */
 #review { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 28px; align-items: center; }
 .review-page { display: grid; gap: 22px; }
-.review-page .paper { width: min(100%, calc((100dvh - 150px) * var(--ar, 1.414))); margin: 0 auto; touch-action: manipulation; }
+.review-page .paper { width: min(100%, calc((100dvh - 150px) * var(--ar, 1.414))); margin: 0 auto; touch-action: pan-x pan-y; }
 .review-page.picking .paper { touch-action: none; cursor: crosshair; }
 .caption { min-height: 2.6em; font-size: clamp(19px, 2vw, 24px); font-weight: 700; line-height: 1.3; text-align: center; }
 .review-side { display: grid; gap: 18px; }
@@ -167,6 +169,8 @@ button.pen { cursor: pointer; }
 .won { position: fixed; inset: 0; z-index: 2; display: grid; padding: 16px; overflow: auto; background: rgb(255 196 46 / 0.8); touch-action: pan-y; }
 .card { margin: auto; width: min(100%, 560px); display: grid; justify-items: center; gap: 14px; padding: 24px 20px; text-align: center; background: var(--paper); box-shadow: 0 14px 0 -4px var(--desk-deep); }
 #won-title:focus { outline: none; }
+/* Just after a win thumbs are still tapping where the buttons now are. */
+.fresh .card { pointer-events: none; }
 .card .actions { justify-content: center; }
 .mission { width: 100%; display: grid; justify-items: center; gap: 12px; padding: 14px 0 18px; border-block: 3px dashed var(--ink); }
 .mission svg { width: 110px; display: block; fill: var(--c); }
@@ -216,6 +220,10 @@ button.pen { cursor: pointer; }
   .draw-page .paper { width: min(100%, calc((100dvh - 44px) * 1.414)); }
   .draw-side { gap: 12px; }
   .draw-side .caption { font-size: 19px; min-height: 3.6em; }
+  #corners { gap: 8px; padding-block: 10px; }
+  #corners h2 { font-size: 24px; }
+  .photo canvas { max-height: calc(100dvh - 150px); }
+  .card video { max-height: 52dvh; }
 }
 @media (orientation: portrait) {
   #play { grid-template: 'hud hud' auto 'stage stage' auto 'move hop' 1fr / 3fr 2fr; }

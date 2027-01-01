@@ -19,10 +19,15 @@ await check('opens', async () => {
 
 await check('asks for nothing but updating itself, and the page is off the network', async () => {
   const asks = [...new Set(sh(`dumpsys package ${APP}`).match(/android\.permission\.\w+/g) ?? [])].map((p) => p.slice(19))
-  const fine = ['INTERNET', 'REQUEST_INSTALL_PACKAGES', 'UPDATE_PACKAGES_WITHOUT_USER_ACTION', 'DUMP']
+  const fine = ['INTERNET', 'ACCESS_NETWORK_STATE', 'REQUEST_INSTALL_PACKAGES', 'UPDATE_PACKAGES_WITHOUT_USER_ACTION', 'DUMP']
   must(asks.every((p) => fine.includes(p)), asks.join())
   const got = await page(`new Promise((done) => { const i = new Image(); i.onload = () => done('loaded'); i.onerror = () => done('blocked'); i.src = 'https://github.githubassets.com/favicons/favicon.png'; setTimeout(() => done('no answer'), 15000) })`)
   must(got === 'blocked', `a picture from the internet: ${got}`)
+  const round = await page(`(async () => { try { return JSON.stringify(await window.Capacitor.Plugins.CapacitorHttp.get({ url: 'https://github.com/' })).slice(0, 80) } catch (e) { return 'blocked' } })()`)
+  must(round === 'blocked', `a way round through the app: ${round}`)
+  await page(`void (location.href = 'https://github.com/')`)
+  await wait(2500)
+  must(focus().includes(APP) && (await on()) === 'home', 'the page could open another address')
   return asks.join()
 })
 

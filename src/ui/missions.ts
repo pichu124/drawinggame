@@ -22,7 +22,7 @@ const fewMonsters = (l: Level) => count(l, 'monster') < 5
 
 export const MISSIONS: Mission[] = [
   { id: 'spring', pen: 'green', say: 'Draw a green spring to bounce on!', fits: (l) => !count(l, 'spring'), done: (a, b) => count(b, 'spring') > count(a, 'spring') },
-  { id: 'monster', pen: 'red', say: 'Too easy? Draw one more red monster!', fits: fewMonsters, done: (a, b) => count(b, 'monster') > count(a, 'monster') },
+  { id: 'monster', pen: 'red', say: 'Draw one more red monster!', fits: fewMonsters, done: (a, b) => count(b, 'monster') > count(a, 'monster') },
   { id: 'flyer', pen: 'red', say: 'Draw a red monster in the sky. It will fly!', fits: fewMonsters, done: (a, b) => flying(b) > flying(a) },
   { id: 'tiny', pen: 'red', say: 'Draw a tiny red monster. Tiny ones are fast!', fits: fewMonsters, done: (a, b) => tiny(b) > tiny(a) },
   { id: 'high', pen: 'blue', say: 'Hide a blue treasure up high! Draw steps to reach it.', fits: (l) => high(l) < 4, done: (a, b) => high(b) > high(a) },
@@ -31,7 +31,8 @@ export const MISSIONS: Mission[] = [
   { id: 'step', pen: 'black', say: 'Draw one more black step to jump on!', fits: () => true, done: (a, b) => ground(b) > ground(a) + 1.1 },
 ]
 
-export function pickMission(page: Level, last?: Mission): Mission {
-  const can = MISSIONS.filter((m) => m !== last && m.fits(page))
+/** `hard`: this page took many tries, so nothing that makes it harder. */
+export function pickMission(page: Level, last?: Mission, hard = false): Mission {
+  const can = MISSIONS.filter((m) => m !== last && m.fits(page) && !(hard && m.pen === 'red'))
   return can[Math.floor(Math.random() * can.length)] ?? last ?? MISSIONS[MISSIONS.length - 1]
 }

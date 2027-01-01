@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
+import android.net.ConnectivityManager;
 import android.os.Build;
 import android.os.SystemClock;
 import android.util.Log;
@@ -32,10 +33,14 @@ class Updater {
     private static final String TAG = "Updater";
     private static final long AN_HOUR = 60 * 60 * 1000;
     private static final int TOO_BIG = 60 * 1024 * 1024;
+    /** If no quiet moment comes along in this time, ask. */
+    private static final long TWO_DAYS = 48 * AN_HOUR;
 
     private final Context context;
     private final Runnable changed;
     private volatile File ready;
+    /** A newer version that was not fetched yet, because this network may cost money. */
+    private volatile JSONObject found;
     private volatile boolean busy;
     private volatile boolean quietFailed;
     private volatile boolean failed;
@@ -48,7 +53,9 @@ class Updater {
 
     /** Is there something a person has to be asked about? */
     boolean needsTap() {
-        return ready != null && !canBeQuiet();
+        File apk = ready;
+        if (apk == null) return found != null;
+        return !canBeQuiet() || System.currentTimeMillis() - apk.lastModified() > TWO_DAYS;
     }
 
     boolean canBeQuiet() {
@@ -95,6 +102,17 @@ class Updater {
         File[] old = folder.listFiles();
         if (old != null) for (File f : old) if (!newer || !f.equals(apk)) f.delete();
         if (!newer) return;
+        if (!apk.exists() && context.getSystemService(ConnectivityManager.class).isActiveNetworkMetered()) {
+            Log.i(TAG, "version " + code + " waits for a tap or for wifi");
+            found = about;
+            changed.run();
+            return;
+        }
+        get(about, folder, apk);
+        changed.run();
+    }
+
+    private void get(JSONObject about, File folder, File apk) throws Exception {
         String sum = about.getString("sha256");
         if (!apk.exists() || !sum.equalsIgnoreCase(sha256(apk))) {
             File part = new File(folder, "part");
@@ -106,9 +124,9 @@ class Updater {
                 throw new IOException("the download was damaged");
             }
         }
-        Log.i(TAG, "version " + code + " is ready");
+        Log.i(TAG, "version " + about.getInt("code") + " is ready");
         ready = apk;
-        changed.run();
+        found = null;
     }
 
     private static void fetch(String from, OutputStream to, int most) throws IOException {
@@ -116,6 +134,7 @@ class Updater {
         c.setConnectTimeout(15_000);
         c.setReadTimeout(30_000);
         c.setUseCaches(false);
+        c.setRequestProperty("User-Agent", "PageJumper"); // not the phone's make and model
         try {
             if (c.getResponseCode() != 200) throw new IOException("answer " + c.getResponseCode());
             try (InputStream in = c.getInputStream()) {
@@ -144,14 +163,19 @@ class Updater {
 
     /** Hands the new version to Android. If that works, Android closes this app to replace it. */
     synchronized void install(boolean quiet) {
-        File apk = ready;
-        if (apk == null || busy) return;
+        JSONObject more = found;
+        if ((ready == null && (quiet || more == null)) || busy) return;
         busy = true;
         failed = false;
         new Thread(() -> {
             PackageInstaller installer = context.getPackageManager().getPackageInstaller();
             int id = -1;
             try {
+                if (ready == null) {
+                    File folder = new File(context.getCacheDir(), "update");
+                    get(more, folder, new File(folder, more.getInt("code") + ".apk"));
+                }
+                File apk = ready;
                 PackageInstaller.SessionParams about = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
                 about.setAppPackageName(context.getPackageName());
                 about.setSize(apk.length());
@@ -168,7 +192,7 @@ class Updater {
                     int kind = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0);
                     session.commit(PendingIntent.getBroadcast(context, id, answer, kind).getIntentSender());
                 }
-            } catch (IOException | RuntimeException e) {
+            } catch (Exception e) {
                 Log.w(TAG, "could not install", e);
                 if (id != -1) try {
                     installer.abandonSession(id);

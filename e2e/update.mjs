@@ -1,5 +1,5 @@
 // Lets the app renew itself on an emulator: 3 to 4 with a person saying yes, then 4 to 5 by itself.
-// Needs e2e/out/update/{3,4,5}.apk, built as .github/workflows/android.yml does it.
+// Needs e2e/out/update/{3,4,5,release}.apk, built as .github/workflows/android.yml does it.
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -26,6 +26,22 @@ const heard = (what) => until(what, () => sh('logcat -d -s Updater:*').includes(
 
 sh(`pm uninstall ${APP}; settings put secure immersive_mode_confirmations confirmed; logcat -c`)
 adb('install', apk(3))
+// Only wifi, and wifi that says whether it costs money.
+const costs = (yes) => sh(`cmd netpolicy set metered-network AndroidWifi ${yes}`)
+sh('svc wifi enable; svc data disable')
+await until('wifi', () => /AndroidWifi/.test(sh('cmd wifi status')), 60000).catch((e) => console.log(`::warning title=wifi::${e.message} ${sh('cmd wifi status').slice(0, 200).replace(/\n/g, ' ')}`))
+
+await check('where the network costs money it asks before it downloads', async () => {
+  costs(true)
+  await wait(2000)
+  await open()
+  await heard('waits for a tap or for wifi')
+  await until('the offer', () => page(`!document.querySelector('#update').hidden`))
+  close()
+  costs(false)
+  await wait(2000)
+  sh('logcat -c')
+})
 
 await check('a damaged download is thrown away', async () => {
   damaged = true
@@ -41,6 +57,14 @@ await check('a new version is offered, and put in after a yes', async () => {
   await until('the offer', () => page(`!document.querySelector('#update').hidden`), 60000)
   await wait(1000)
   shot('u1-offer')
+  // A wrong answer to the sum leads nowhere.
+  const answer = (add) => page(`(() => { const [a, b] = document.querySelector('#update-ask').textContent.split(' × '); document.querySelector('#update-answer').value = a * b + ${add} })()`)
+  await answer(1)
+  await tap('#update-go')
+  await until('a refusal', () => page(`/grown-up/.test(document.querySelector('#update-say').textContent)`))
+  await wait(1500)
+  must(focus().includes(APP), 'a wrong answer was good enough')
+  await answer(0)
   await tap('#update-go')
   const did = []
   let allowed = false
@@ -71,7 +95,7 @@ await check('it waits while there is a drawing to lose', async () => {
   newest = 5
   sh('logcat -c')
   await open()
-  must((await page(`document.querySelector('#version').textContent`)) === 'Version 0.4', 'the page shows another version')
+  must((await page(`document.querySelector('#version').textContent`)) === 'Version 0.4. The app goes online only to look for a newer one.', 'the page shows another version')
   await heard('version 5 is ready')
   must(await page(`document.querySelector('#update').hidden`), 'it asks although it can do it alone')
   await pickPhoto()
@@ -91,8 +115,33 @@ await check('then it renews itself, with nobody asked', async () => {
   sh('input keyevent 3')
   await until('version 5', () => version() === 5, 60000).catch((e) => { throw new Error(`${e.message}; ${sh('logcat -d -s Updater:*').split('\n').slice(-4).join(' / ')}`) })
   await open()
-  must((await page(`document.querySelector('#version').textContent`)) === 'Version 0.5', 'the page shows another version')
+  must((await page(`document.querySelector('#version').textContent`)).startsWith('Version 0.5.'), 'the page shows another version')
   shot('u3-after')
+})
+
+await check('the app to release opens, and is closed to debugging', async () => {
+  sh(`pm uninstall ${APP}; logcat -c`)
+  adb('install', `${here}out/update/release.apk`)
+  sh(`am start -W -n ${APP}/.MainActivity`)
+  // No way into its page, so look at the glass: yellow, with black words and buttons on it.
+  await until('the first page', () => {
+    const glass = adb('exec-out', 'screencap')
+    let yellow = 0
+    let black = 0
+    let all = 0
+    for (let i = 16; i + 3 < glass.length; i += 4 * 97) {
+      const near = (r, g, b) => Math.abs(glass[i] - r) + Math.abs(glass[i + 1] - g) + Math.abs(glass[i + 2] - b) < 24
+      all++
+      if (near(255, 196, 46)) yellow++
+      else if (near(31, 28, 38)) black++
+    }
+    return yellow > all * 0.2 && black > all * 0.02
+  }, 60000)
+  shot('u4-release')
+  must(!/DEBUGGABLE/.test(sh(`dumpsys package ${APP} | grep -i flags`)), 'it can be debugged')
+  const wrong = sh('logcat -d').split('\n').filter((l) => /AndroidRuntime.*FATAL/.test(l))
+  must(!wrong.length, wrong.slice(0, 3).join(' | '))
+  return sh(`dumpsys package ${APP} | grep versionName`).trim()
 })
 
 writeFileSync(`${out}update.txt`, said.join('\n') + '\n')

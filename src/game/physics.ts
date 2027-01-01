@@ -96,7 +96,7 @@ export interface Options {
   still?: boolean
   /** Used when this page has no hero of its own. */
   hero?: Cutout | null
-  /** Another page follows: when all is found, walk off the right side. */
+  /** Another page follows, or there is nothing to find: walk off the right side. */
   exit?: boolean
 }
 
@@ -127,6 +127,7 @@ export function makeWorld(level: Level, { still, hero: guest, exit = false }: Op
     spawn: { x: 0, y: 0 },
     floor: paperIsFloor(level), exit,
   }
+  for (const t of world.things) if (t.kind === 'monster') shrink(world, t)
   world.spawn = findSpawn(world, level.frame ?? level.hero?.box ?? { x: w * 0.04, y: 0, w: w * 0.1, h: h * 0.14 })
   for (const t of world.things) {
     if (t.kind !== 'monster') continue
@@ -273,6 +274,30 @@ function roomAbove(world: World, box: Rect): number {
   for (let row = Math.floor((box.y + box.h / 2) / cell); row >= 0; row--)
     for (let col = Math.floor(box.x / cell); col <= c1; col++) if (isSet(world, world.solid, col, row)) return Math.max(0, box.y - (row + 1) * cell)
   return box.y
+}
+
+/** How wide a thing of this height can be and still be jumped over, with a little to spare. */
+function jumpable(world: World, high: number): number {
+  const rise = JUMP * JUMP - 2 * GRAVITY * high
+  return rise > 0 ? ((RUN * 2 * Math.sqrt(rise)) / GRAVITY - world.half * 1.5 - 20) / 0.85 : 0
+}
+
+/** A monster on the ground that is too big to jump over gets smaller, standing where it stood. */
+function shrink(world: World, t: Body) {
+  const { x, y, w, h } = t.box
+  const foot = y + h
+  const ground = surface(world, x + w / 2, foot - Math.min(34, h * 0.5), foot + 22) ?? (world.floor && foot + 22 >= world.h - 2 ? world.h - 2 : null)
+  if (ground === null) return
+  let k = 1
+  while (k > 0.3 && w * k > jumpable(world, h * k)) k -= 0.02
+  if (k === 1) return
+  const box = { x: Math.round(x + (w * (1 - k)) / 2), y: 0, w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) }
+  box.y = foot - box.h
+  const mask = new Uint8Array(box.w * box.h)
+  for (let j = 0; j < box.h; j++)
+    for (let i = 0; i < box.w; i++) mask[j * box.w + i] = t.mask[Math.min(h - 1, Math.floor((j + 0.5) / k)) * w + Math.min(w - 1, Math.floor((i + 0.5) / k))]
+  t.box = box
+  t.mask = mask
 }
 
 const ROAM = 85

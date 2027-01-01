@@ -30,7 +30,7 @@ export const PENS: Pen[] = [
   },
   {
     ink: BLUE, name: 'Blue', css: 'blue', short: 'Treasure. Get it all!',
-    found: (n) => (n ? `Blue is ${many(n, 'treasure', 'treasures')}. Get them all to win!` : 'No blue treasure, so nobody can win yet.'),
+    found: (n) => (n ? `Blue is ${many(n, 'treasure', 'treasures')}. Get them all to win!` : 'No blue treasure here. Just get to the right side!'),
     art: '<path d="m13 3 3 7 8 1-6 5 2 8-7-4-7 4 2-8-6-5 8-1z"/>',
   },
 ]

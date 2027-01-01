@@ -39,8 +39,9 @@ const KINDS: [number, Kind][] = [[RED, 'monster'], [GREEN, 'spring'], [BLUE, 'tr
 
 /**
  * Turn a page of ink into a level. If the hero's frame is in some other corner,
- * the photo was taken sideways or upside down, so the page is turned first,
- * unless someone has already turned it by hand (`turn: false`).
+ * and the ground lies flat at the bottom that way up, the photo was taken sideways
+ * or upside down, so the page is turned first. With `turn: false` it never is:
+ * someone has turned it by hand, or it is a later page, which needs no frame.
  * `heroBox` is a box someone drew around the hero by hand.
  */
 export function buildLevel(ink: InkPage, { heroBox, turn = true }: { heroBox?: Rect; turn?: boolean } = {}): Level {
@@ -50,6 +51,8 @@ export function buildLevel(ink: InkPage, { heroBox, turn = true }: { heroBox?: R
     for (let k = 0; k < 3 && !frame; k++) {
       turned = turnInk(turned)
       frame = findFrame(turned)
+      // A house or a window is a box too, so the ground has the last word.
+      if (frame && !groundBelow(turned, frame)) frame = null
       if (frame) ink = turned
     }
   }
@@ -57,7 +60,7 @@ export function buildLevel(ink: InkPage, { heroBox, turn = true }: { heroBox?: R
   const left = label.slice() // ink not yet spoken for
 
   const inked = new Uint8Array(w * h)
-  for (let i = 0; i < inked.length; i++) if (label[i]) inked[i] = 1
+  for (let i = 0; i < inked.length; i++) if (label[i] || ink.yellow?.[i]) inked[i] = 1
   const shapes = blobs(inked, w, h)
   let hero: Cutout | null = null
   if (heroBox) {
@@ -66,16 +69,16 @@ export function buildLevel(ink: InkPage, { heroBox, turn = true }: { heroBox?: R
     const cy = heroBox.y + heroBox.h / 2
     if (!frame || !holds(frame, cx, cy)) frame = shapeAround(shapes.list, heroBox, w * h)
     const own = new Uint8Array(w * h)
-    const inFrame = frame && heroInk(ink, frame, shapes)
+    const inFrame = frame && heroInk(ink, inked, frame, shapes)
     let any = false
     if (inFrame) each(heroBox, w, h, (i) => {
       if (inFrame[i]) own[i] = 1, any = true
     })
-    if (!any) each(heroBox, w, h, (i) => (own[i] = label[i] ? 1 : 0))
+    if (!any) each(heroBox, w, h, (i) => (own[i] = inked[i]))
     hero = cutout(ink, own, heroBox)
     each(heroBox, w, h, (i) => (left[i] = NONE))
   } else if (frame) {
-    hero = cutout(ink, heroInk(ink, frame, shapes), grow(frame, POKE))
+    hero = cutout(ink, heroInk(ink, inked, frame, shapes), grow(frame, POKE))
   }
   if (frame) {
     each(grow(frame, 14), w, h, (i) => (left[i] = NONE))
@@ -97,6 +100,8 @@ export function buildLevel(ink: InkPage, { heroBox, turn = true }: { heroBox?: R
     for (let i = 0; i < mask.length; i++) if (mask[i]) area[near.ids[i]]++
     for (const b of near.list) {
       if (area[b.id] < 130) continue
+      // Nothing a child draws goes all round the page. That is the table, or printed lines.
+      if (b.x1 - b.x0 > w * 0.85 && b.y1 - b.y0 > h * 0.85) continue
       own.fill(0)
       each({ x: b.x0, y: b.y0, w: b.x1 - b.x0 + 1, h: b.y1 - b.y0 + 1 }, w, h, (i) => {
         if (mask[i] && near.ids[i] === b.id) own[i] = 1
@@ -259,14 +264,14 @@ function cutout(ink: InkPage, own: Uint8Array, area: Rect): Cutout | null {
 }
 
 /** Look for a hand-drawn box near the top left. Wobbly sides and open corners are fine. */
-function findFrame({ w, h, label }: InkPage): Rect | null {
+function findFrame({ w, h, label, yellow }: InkPage): Rect | null {
   const S = 8
   const cw = Math.floor(w / S)
   const ch = Math.floor(h / S)
   const long = Math.max(cw, ch)
   const mark = new Uint8Array(cw * ch)
   for (let y = 0; y < ch * S; y++)
-    for (let x = 0; x < cw * S; x++) if (label[y * w + x]) mark[((y / S) | 0) * cw + ((x / S) | 0)] = 1
+    for (let x = 0; x < cw * S; x++) if (label[y * w + x] || yellow?.[y * w + x]) mark[((y / S) | 0) * cw + ((x / S) | 0)] = 1
 
   // Running totals of ink within `slack` cells of each row and column.
   const sums = (slack: number) => {
@@ -328,20 +333,54 @@ function findFrame({ w, h, label }: InkPage): Rect | null {
   return found
 }
 
+/** Whether the longest black lines on this page, the frame left out, lie flat and in the lower half. */
+function groundBelow({ w, h, label }: InkPage, frame: Rect): boolean {
+  const S = 8
+  const cw = Math.floor(w / S)
+  const ch = Math.floor(h / S)
+  const mark = new Uint8Array(cw * ch)
+  for (let y = 0; y < ch * S; y++)
+    for (let x = 0; x < cw * S; x++) if (label[y * w + x] === BLACK) mark[((y / S) | 0) * cw + ((x / S) | 0)] = 1
+  const own = grow(frame, 16)
+  each({ x: Math.floor(own.x / S), y: Math.floor(own.y / S), w: Math.ceil(own.w / S), h: Math.ceil(own.h / S) }, cw, ch, (i) => (mark[i] = 0))
+
+  /** How long a line has run when it gets to each cell. It may drift a little to either side. */
+  const runs = (lines: number, len: number, step: number, jump: number) => {
+    const run = new Uint16Array(cw * ch)
+    for (let k = 0; k < len; k++)
+      for (let l = 0; l < lines; l++) {
+        const i = k * step + l * jump
+        if (!mark[i]) continue
+        let before = 0
+        if (k) for (let d = -1; d <= 1; d++) if (l + d >= 0 && l + d < lines) before = Math.max(before, run[i - step + d * jump])
+        run[i] = before + 1
+      }
+    return run
+  }
+  const flat = runs(ch, cw, 1, cw)
+  const long = Math.max(...flat)
+  const tall = Math.max(...runs(cw, ch, cw, 1))
+  if (Math.max(long, tall) < 12) return true // no ground to go by
+  let low = flat.length - 1
+  while (flat[low] < long * 0.8) low--
+  return long >= tall && low >= (cw * ch) / 2
+}
+
 /** The ink inside the frame that is the hero, not the frame itself. */
-function heroInk({ w, h, label }: InkPage, frame: Rect, shapes: { ids: Int32Array; list: Blob[] }): Uint8Array {
+function heroInk({ w, h, label }: InkPage, inked: Uint8Array, frame: Rect, shapes: { ids: Int32Array; list: Blob[] }): Uint8Array {
   const area = grow(frame, POKE)
   const close = grow(frame, 16)
   const mine = ownShapes(shapes.list, frame)
   const near = new Uint8Array(w * h)
   each(area, w, h, (i) => {
-    if (label[i] && (mine.has(shapes.ids[i]) || holds(close, i % w, Math.floor(i / w)))) near[i] = 1
+    if (inked[i] && (mine.has(shapes.ids[i]) || holds(close, i % w, Math.floor(i / w)))) near[i] = 1
   })
+  const line = frameLine(near, w, h, frame)
   const BAND = 20
   const inBand = (i: number) => {
     const x = i % w
     const y = (i - x) / w
-    return x < frame.x + BAND || y < frame.y + BAND || x >= frame.x + frame.w - BAND || y >= frame.y + frame.h - BAND
+    return line[i] || x < frame.x + BAND || y < frame.y + BAND || x >= frame.x + frame.w - BAND || y >= frame.y + frame.h - BAND
   }
   const { ids, list } = blobs(near, w, h)
   const band = new Int32Array(list.length + 1)
@@ -366,4 +405,35 @@ function heroInk({ w, h, label }: InkPage, frame: Rect, shapes: { ids: Int32Arra
     own[i] = 1
   })
   return own
+}
+
+/** A frame's line that is too thick for a fixed band: what comes first on the way in from each side. */
+function frameLine(near: Uint8Array, w: number, h: number, f: Rect): Uint8Array {
+  const out = new Uint8Array(w * h)
+  const at = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && near[y * w + x] === 1
+  const sides = [
+    { x: f.x - 16, y: f.y, along: [0, 1], inward: [1, 0], len: f.h },
+    { x: f.x + f.w + 15, y: f.y, along: [0, 1], inward: [-1, 0], len: f.h },
+    { x: f.x, y: f.y - 16, along: [1, 0], inward: [0, 1], len: f.w },
+    { x: f.x, y: f.y + f.h + 15, along: [1, 0], inward: [0, -1], len: f.w },
+  ]
+  for (const { x, y, along: [ax, ay], inward: [dx, dy], len } of sides) {
+    const runs: [number, number][] = []
+    for (let t = 0; t < len; t++) {
+      const go = (d: number) => at(x + ax * t + dx * d, y + ay * t + dy * d)
+      let from = 0
+      while (from < 40 && !go(from)) from++
+      let to = from
+      while (to < 120 && go(to)) to++
+      runs.push([from, to])
+    }
+    const thick = runs.map(([a, b]) => b - a).sort((a, b) => a - b)[len >> 1]
+    if (thick < 14) continue
+    // Where the hero touches the frame the run is too long: cut it at the usual thickness.
+    runs.forEach(([a, b], t) => {
+      const end = b - a > thick * 1.5 + 4 ? a + thick + 2 : b
+      for (let d = a; d < end; d++) out[(y + ay * t + dy * d) * w + x + ax * t + dx * d] = 1
+    })
+  }
+  return out
 }

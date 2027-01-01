@@ -47,14 +47,14 @@ async function makePhoto(page, what) {
   return { name: `${what}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from(b64, 'base64') }
 }
 
-// node e2e/play.mjs lessons  runs only the flows with that word in their name
-const only = process.argv[2] ?? ''
+// node e2e/play.mjs lessons,film  runs only the flows with one of these words in their name
+const only = (process.argv[2] ?? '').split(',')
 let failed = 0
 // More at once than this and the games run in slow motion, so timings mean nothing.
 let free = 3
 const waiting = []
 async function check(name, device, fn) {
-  if (!name.includes(only)) return
+  if (!only.some((word) => name.includes(word))) return
   if (free > 0) free--
   else await new Promise((r) => waiting.push(r))
   await run(name, device, fn)
@@ -391,7 +391,7 @@ await Promise.all([
     await review()
     must(await page.isHidden('#pages'), 'no page list for one page')
     await page.setInputFiles('#snap-page', { name: 'x.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('nope') })
-    await page.waitForFunction(() => /didn’t open/.test(document.querySelector('#caption').textContent))
+    await page.waitForFunction(() => /can’t open/.test(document.querySelector('#caption').textContent))
     await page.setInputFiles('#snap-page', await makePhoto(page, 'second'))
     await page.waitForFunction(() => document.querySelectorAll('#pages button').length === 2)
     await review()
@@ -429,12 +429,17 @@ await Promise.all([
     await page.waitForFunction(() => !document.documentElement.classList.contains('no-voice'))
     must(!(await back()), 'the first page has nowhere to go back to')
     const renew = () => page.evaluate(() => window.nothingToLose())
-    must((await page.isHidden('#update')) && (await page.textContent('#version')) === 'Version 0.3', 'an update out of nowhere')
+    must((await page.isHidden('#update')) && /^Version 0\.3\./.test(await page.textContent('#version')), 'an update out of nowhere')
     await page.evaluate(() => { window.phoneNewer = true; window.dispatchEvent(new Event('phoneupdate')) })
     await page.waitForSelector('#update:not([hidden])')
     await shot('update')
+    // Only somebody who can do the sum gets further.
     await page.click('#update-go')
-    must((await log()).installed && /Say yes/.test(await page.textContent('#update-say')), 'the update button did nothing')
+    must(!(await log()).installed && /grown-up/.test(await page.textContent('#update-say')), 'a child could start the update')
+    const [a, b] = (await page.textContent('#update-ask')).split(' × ')
+    await page.fill('#update-answer', String(a * b))
+    await page.click('#update-go')
+    must((await log()).installed && /open it again/.test(await page.textContent('#update-say')), 'the update button did nothing')
     await page.evaluate(() => { window.phoneRefused = true; window.dispatchEvent(new Event('phoneupdate')) })
     await page.waitForFunction(() => /could not/.test(document.querySelector('#update-say').textContent))
     must(await renew(), 'the first page has nothing to lose')
@@ -450,6 +455,14 @@ await Promise.all([
     must((await log()).forgot === 1, 'the camera file was left behind')
     must(!(await back()) && (await on()) === 'review', 'a stray swipe threw the drawing away')
     must(!(await renew()), 'it would close with a drawing open')
+    await page.click('[data-go=home]:visible')
+    must(!(await renew()), 'it would close with a drawing put by')
+    await page.click('#how')
+    must((await back()) && (await on()) === 'review', 'back from how to draw should be the drawing')
+    await page.evaluate(() => (location.hash = '#test-log'))
+    await page.waitForSelector('#test-log:not([hidden])')
+    must((await back()) && (await on()) === 'home' && (await page.evaluate(() => location.hash)) === '', 'the link to the log would do nothing next time')
+    await page.click('#home .my-pages')
     await page.click('#go')
     await page.waitForFunction(() => window.running?.peek()?.status === 'play')
     must((await back()) && (await on()) === 'review', 'back from the game')
@@ -480,7 +493,7 @@ await Promise.all([
     await page.waitForFunction(() => document.querySelectorAll('#pages button').length === 2)
     await page.waitForSelector('#review:not([hidden])')
     await page.click('#go')
-    await page.waitForTimeout(500)
+    await page.waitForFunction(() => window.running?.peek()?.status === 'play')
     await page.keyboard.down('ArrowRight')
     await page.waitForSelector('#won:not([hidden])', { timeout: 30000 })
     await page.keyboard.up('ArrowRight')
@@ -584,6 +597,126 @@ await Promise.all([
     must((await page.locator('.dot').count()) === 4, 'expected four corner dots')
     await page.click('#corners-ok')
     await page.waitForSelector('#review:not([hidden])')
+  }),
+  check('no tap loses a drawing', phone, async ({ page, must, shot }) => {
+    const review = () => page.waitForSelector('#review:not([hidden])')
+    const says = () => page.textContent('#caption')
+    const blue = async () => (await page.click('#show .blue'), says())
+    must(await page.isHidden('#home .my-pages'), 'there is nothing to go back to yet')
+    await page.setInputFiles('#pick', await makePhoto(page, 'easy'))
+    await review()
+    const easy = await blue()
+    await page.click('#review [data-go=home]')
+    await shot('home-with-drawing')
+    await page.click('#how')
+    await page.click('#draw .my-pages')
+    await review()
+    await page.click('#fix-corners')
+    must(/four dots/.test(await page.textContent('#corners-say')), await page.textContent('#corners-say'))
+    await page.click('#corners-back')
+    await review()
+    await page.setInputFiles('#snap-new', { name: 'x.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('nope') })
+    await page.waitForFunction(() => /can’t open/.test(document.querySelector('#caption').textContent))
+    must((await blue()) === easy, 'a bad photo took the drawing away')
+    await page.setInputFiles('#snap-new', await makePhoto(page, 'grown'))
+    await page.waitForSelector('#other-book:not([hidden])')
+    const grown = await blue()
+    must(grown !== easy, 'the new photo should be open')
+    await page.click('#other-book')
+    must(/old drawing/.test(await says()) && (await blue()) === easy, 'the old drawing is not back')
+    await page.click('#other-book')
+    must((await blue()) === grown, 'the new drawing is not back')
+  }),
+  check('a wrong colour: only a real tap opens it, and it can be put back', phone, async ({ page, must, shot }) => {
+    await page.setInputFiles('#pick', await makePhoto(page, 'easy'))
+    await page.waitForSelector('#review:not([hidden])')
+    const says = () => page.textContent('#caption')
+    const art = page.locator('#review-art')
+    const b = await art.boundingBox()
+    const spot = { clientX: b.x + b.width * 0.75, clientY: b.y + (b.height * 730) / 849, pointerId: 1, isPrimary: true, bubbles: true }
+    // A finger that goes on to scroll: the browser takes it over.
+    await art.dispatchEvent('pointerdown', spot)
+    await art.dispatchEvent('pointercancel', spot)
+    must(await page.isHidden('#change'), 'scrolling opened the colours')
+    await page.touchscreen.tap(spot.clientX, spot.clientY)
+    await page.waitForSelector('#change:not([hidden])')
+    await page.click('#swatches .red')
+    await page.click('#show .blue')
+    must(/No blue/.test(await says()), await says())
+    await shot('put-it-back')
+    await page.click('#undo')
+    await page.click('#show .blue')
+    must(/1 treasure/.test(await says()) && (await page.isHidden('#undo')), await says())
+    // And without any finger at all.
+    await art.focus()
+    await page.keyboard.press('ArrowRight')
+    must(/Blue, 1 of 1/.test(await says()), await says())
+    await page.keyboard.press('Enter')
+    await page.waitForSelector('#change:not([hidden])')
+    await page.keyboard.press('Enter')
+    must(await page.isHidden('#change'), 'Enter should choose a colour')
+    // Stopping in the middle of choosing the hero.
+    await page.click('#pick-hero')
+    await page.setInputFiles('#snap-page', { name: 'x.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('nope') })
+    await page.waitForFunction(() => /can’t open/.test(document.querySelector('#caption').textContent))
+    await page.touchscreen.tap(spot.clientX, spot.clientY)
+    await page.waitForSelector('#change:not([hidden])')
+  }),
+  check('a page without treasure is won at its right side', phone, async ({ page, must }) => {
+    await page.setInputFiles('#pick', await makePhoto(page, 'bare'))
+    await page.waitForSelector('#review:not([hidden])')
+    const b = await page.locator('#review-art').boundingBox()
+    // Without a hero's box a person has to show it: here, an empty corner will not do but the spring will.
+    await page.mouse.move(b.x + b.width * 0.44, b.y + (b.height * 660) / 849)
+    await page.mouse.down()
+    await page.mouse.move(b.x + b.width * 0.56, b.y + (b.height * 738) / 849, { steps: 5 })
+    await page.mouse.up()
+    must(/hero/.test(await page.textContent('#caption')), await page.textContent('#caption'))
+    await page.click('#go')
+    await page.waitForFunction(() => window.running?.peek()?.status === 'play')
+    await page.keyboard.down('ArrowRight')
+    await page.waitForSelector('#won:not([hidden])', { timeout: 20000 })
+    await page.keyboard.up('ArrowRight')
+  }),
+  check('the card after a win: no hasty taps, one film at a time', { ...phone, permissions: [] }, async ({ page, must, shot }) => {
+    await page.addInitScript(() => {
+      navigator.canShare = () => true
+      navigator.share = async ({ files }) => void (window.shared = files[0].size)
+    })
+    await page.reload()
+    await page.setInputFiles('#pick', await makePhoto(page, 'easy'))
+    await page.waitForSelector('#review:not([hidden])')
+    await page.click('#go')
+    await page.waitForFunction(() => window.running?.peek()?.status === 'play')
+    await page.evaluate(() => (window.graphics = document.querySelector('#stage canvas').getContext('webgl')))
+    await page.keyboard.down('ArrowRight')
+    await page.waitForFunction(() => {
+      if (document.querySelector('#won').hidden) return false
+      const r = document.querySelector('#replay').getBoundingClientRect()
+      window.hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.id
+      return true
+    }, null, { timeout: 20000, polling: 20 })
+    await page.keyboard.up('ArrowRight')
+    must((await page.evaluate(() => window.hit)) !== 'replay', 'a thumb still tapping would start again')
+    must(await page.evaluate(() => document.querySelector('#leave').inert || !!document.querySelector('#leave').closest('[inert]')), 'the game behind the card can be reached')
+    must(!/monster/.test(await page.textContent('#mission-say')) || (await page.textContent('#won-tries')).length > 0, 'no tries')
+    await page.click('#make-film')
+    await page.waitForSelector('#film:not([hidden])', { timeout: 40000 })
+    await page.waitForFunction(() => document.querySelector('#film').videoWidth > 0)
+    await page.waitForTimeout(300)
+    must(await fits(page, '#save-film'), 'the button to save the film is off the screen')
+    await shot('film-card')
+    let got = 0
+    page.on('download', () => got++)
+    await page.evaluate(() => { document.querySelector('#save-film').click(); document.querySelector('#save-film').click() })
+    await page.waitForTimeout(1500)
+    must(got === 1, `${got} films came from two taps`)
+    await page.click('#share-film')
+    await page.waitForFunction(() => window.shared > 1000 && /Shared/.test(document.querySelector('#film-say').textContent))
+    await page.click('#replay')
+    await page.waitForFunction(() => window.running?.peek()?.status === 'play')
+    await page.click('#leave')
+    await page.waitForFunction(() => window.graphics.isContextLost())
   }),
   check('a file that is not a picture', phone, async ({ page, must }) => {
     await page.setInputFiles('#pick', { name: 'x.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('nope') })

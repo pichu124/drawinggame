@@ -79,7 +79,19 @@ export function readyToSave() {
   downloads ??= claude()?.use?.('downloads').catch(() => null)
 }
 
-/** Hand the film over: words to show if it did not work. */
+const asFile = (film: Blob) => new File([film], filmName(), { type: film.type })
+/** In a phone's browser the film can also be sent to somebody, which is not the same as keeping it. */
+export const canShare = (film: Blob) => !phone && !claude() && matchMedia('(pointer: coarse)').matches && !!navigator.canShare?.({ files: [asFile(film)] })
+export async function shareFilm(film: Blob): Promise<string> {
+  try {
+    await navigator.share({ files: [asFile(film)] })
+    return 'Shared!'
+  } catch {
+    return 'Not shared. The film is still here.'
+  }
+}
+
+/** Keep the film, and say how it went. */
 export async function saveFilm(film: Blob): Promise<string> {
   const filename = filmName()
   if (phone) return keepFilm(film, filename)
@@ -97,15 +109,6 @@ export async function saveFilm(film: Blob): Promise<string> {
       if (code === 'host_unavailable') return 'This app can’t save films. Open the page in a browser.'
       return 'Films can’t be saved from here.'
     }
-  }
-  const file = new File([film], filename, { type: film.type })
-  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file] })
-    } catch {
-      // Closed without sharing.
-    }
-    return ''
   }
   const a = document.createElement('a')
   a.href = URL.createObjectURL(film)

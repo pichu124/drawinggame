@@ -12,7 +12,6 @@
     <main id="home" class="screen">
       <div class="intro">
         <h1>Page Jumper</h1>
-        <div id="update" class="update" role="status" hidden><p id="update-say"></p><button id="update-go" class="btn">Update</button></div>
         <p class="lead">Draw a level on paper. Take a photo. Jump around inside your own drawing.</p>
         <ol class="path">
           <li class="next"><button id="learn">Learn to play</button></li>
@@ -21,6 +20,7 @@
         </ol>
         <p class="small"><label class="link"><input type="file" id="pick" accept="image/*" />Use a picture you already have</label></p>
         <p id="home-error" class="error" role="alert" hidden></p>
+        <button class="btn plain my-pages" hidden>Back to my drawing</button>
       </div>
       <button id="sample" class="paper" aria-label="Play the sample drawing">
         <canvas id="sample-art" width="1200" height="849"></canvas>
@@ -28,7 +28,12 @@
       </button>
       <section class="how">
         <div class="pens" id="legend"></div>
-        <p class="small">Your drawing stays on this device. Nothing is sent, and nothing is saved unless you save a film. <a href="#test-log">Test log for grown-ups</a> <span id="version"></span></p>
+        <p class="small">Your drawing stays on this device. It is never sent anywhere, and nothing is saved unless you save a film. <a href="#test-log">Test log for grown-ups</a> <span id="version"></span></p>
+        <form id="update" class="update small" hidden>
+          <p id="update-say" role="status"></p>
+          <label id="update-sum">For a grown-up: what is <b id="update-ask"></b>? <input id="update-answer" inputmode="numeric" autocomplete="off" size="4" /></label>
+          <button id="update-go" class="btn plain">Update</button>
+        </form>
       </section>
     </main>
 
@@ -52,6 +57,7 @@
           <button id="draw-say" class="btn plain voice">Say it again</button>
           <button class="btn plain sound" aria-pressed="true">Sound on</button>
           <button class="btn plain" data-go="home">First page</button>
+          <button class="btn plain my-pages" hidden>Back to my drawing</button>
         </div>
       </div>
     </main>
@@ -63,14 +69,14 @@
 
     <main id="corners" class="screen center" hidden>
       <h2 id="corners-title">Where is the paper?</h2>
-      <p>Drag the four dots to the corners of the page.</p>
+      <p id="corners-say">Drag the four dots to the corners of the page.</p>
       <div id="corner-box" class="photo"><canvas id="corner-art"></canvas><svg id="corner-lines" aria-hidden="true"><polygon /></svg></div>
-      <div class="actions"><button id="corners-ok" class="btn">Use these corners</button><button id="corners-back" class="btn plain">New photo</button></div>
+      <div class="actions"><button id="corners-ok" class="btn">Use these corners</button><label class="btn plain"><input type="file" id="snap-again" accept="image/*" capture="environment" />New photo</label><button id="corners-back" class="btn plain">Back</button></div>
     </main>
 
     <main id="review" class="screen" hidden>
       <div class="review-page">
-        <div class="paper"><canvas id="review-art"></canvas></div>
+        <div class="paper"><canvas id="review-art" tabindex="0" role="application" aria-label="Your drawing. Use the arrow keys to go from shape to shape."></canvas></div>
         <p id="caption" class="caption" role="status"></p>
       </div>
       <div class="review-side">
@@ -86,11 +92,14 @@
         <div id="pages" class="pages" role="group" aria-label="Pages" hidden></div>
         <div class="pens" id="show"></div>
         <div class="tools">
+          <button id="undo" class="btn plain" hidden>Put it back</button>
           <button id="pick-hero" class="btn plain">Pick the hero</button>
           <button id="turn" class="btn plain">Turn the page</button>
           <button id="fix-corners" class="btn plain">Fix the corners</button>
           <button id="drop-page" class="btn plain" hidden>Leave this page out</button>
-          <button id="new-photo" class="btn plain" data-go="home">New photo</button>
+          <label id="new-photo" class="btn plain"><input type="file" id="snap-new" accept="image/*" capture="environment" />New photo</label>
+          <button id="other-book" class="btn plain" hidden>Back to the old drawing</button>
+          <button class="btn plain" data-go="home">First page</button>
         </div>
       </div>
     </main>
@@ -125,7 +134,7 @@
           </div>
           <video id="film" playsinline disablepictureinpicture tabindex="0" role="button" aria-label="Your film. Tap to stop or watch again." hidden></video>
           <p id="film-say" role="status" hidden></p>
-          <div class="actions"><button id="replay" class="btn">Play again</button><button id="two-again" class="btn plain">Two players</button><button id="make-film" class="btn plain">Make a film</button><button id="save-film" class="btn" hidden>Save the film</button><button id="another" class="btn plain">Draw another one</button></div>
+          <div class="actions"><button id="replay" class="btn">Play again</button><button id="two-again" class="btn plain">Two players</button><button id="make-film" class="btn plain">Make a film</button><button id="save-film" class="btn" hidden>Save the film</button><button id="share-film" class="btn plain" hidden>Share the film</button><button id="another" class="btn plain">Draw another one</button></div>
         </div>
       </div>
     </main>

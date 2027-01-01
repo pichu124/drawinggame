@@ -1,5 +1,5 @@
 name: Android app
-# Builds the trial app, plays it on an Android emulator and, if that goes well, releases it.
+# Builds the trial app, plays it on an Android emulator and, if that goes well, signs and releases it.
 # Installed apps then find the release and renew themselves.
 on:
   push:
@@ -10,34 +10,66 @@ permissions:
   contents: read
 
 jobs:
-  play:
+  # What is built here, without any secret at hand, is exactly what is tested and released.
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci
+      - run: npx vitest run
+      - run: npm run android
+      - name: The app to release, not signed yet
+        run: cd android && ./gradlew -q :app:assembleRelease
+        env:
+          APP_BUILD: ${{ github.run_number }}
+          APP_UPDATE_URL: https://github.com/${{ github.repository }}/releases/latest/download/update.json
+      - name: Three versions that renew themselves from the test
+        run: |
+          mkdir -p e2e/out/update
+          cp ~/.android/debug.keystore e2e/out/update/test.keystore # made on this machine, only for the test
+          mv android/app/build/outputs/apk/debug/app-debug.apk e2e/out/update/app.apk
+          mkdir release && mv android/app/build/outputs/apk/release/app-release-unsigned.apk release/
+          for n in 3 4 5; do
+            (cd android && APP_BUILD=$n APP_UPDATE_URL=http://10.0.2.2:8123/update.json ./gradlew -q :app:assembleDebug)
+            cp android/app/build/outputs/apk/debug/app-debug.apk e2e/out/update/$n.apk
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: to-release, path: release, if-no-files-found: error }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: to-test, path: e2e/out/update, if-no-files-found: error }
+
+  play:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         api: [34, 36]
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with: { node-version: 22, cache: npm }
-      - uses: actions/setup-java@v5
-        with: { distribution: temurin, java-version: 21, cache: gradle }
-      - run: npm ci
-      - run: npm run android
-      - name: Build three versions that renew themselves from the test
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: to-test, path: e2e/out/update }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: to-release, path: e2e/out/update }
+      - name: Sign the app to release with the key of the test
         run: |
-          mkdir -p e2e/out/update && cp android/app/build/outputs/apk/debug/app-debug.apk e2e/out/update/app.apk
-          for n in 3 4 5; do
-            (cd android && APP_BUILD=$n APP_UPDATE_URL=http://10.0.2.2:8123/update.json ./gradlew -q :app:assembleDebug)
-            cp android/app/build/outputs/apk/debug/app-debug.apk e2e/out/update/$n.apk
-          done
+          "$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner" sign --ks e2e/out/update/test.keystore --ks-pass pass:android --out e2e/out/update/release.apk e2e/out/update/app-release-unsigned.apk
       - name: Let the emulator use the hardware
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         timeout-minutes: 15
         with:
           api-level: ${{ matrix.api }}
@@ -54,51 +86,55 @@ jobs:
       - name: How the updating went
         if: always()
         run: cat e2e/out/phone/update.txt # GitHub shows only ten notes for each step
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: android-${{ matrix.api }}
-          path: |
-            e2e/out/phone
-            e2e/out/update/app.apk
+          path: e2e/out/phone
 
+  # No code from the repository or from a package runs here, because the key does.
   release:
     needs: play
     if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
+    concurrency: { group: release, cancel-in-progress: false }
     permissions:
       contents: write
-    env:
-      APP_BUILD: ${{ github.run_number }}
     steps:
-      - name: Is there a key?
-        id: key
-        env: { TRIAL_KEY: '${{ secrets.TRIAL_KEY }}' }
-        run: |
-          if [ -n "$TRIAL_KEY" ]; then echo "there=yes" >> "$GITHUB_OUTPUT"
-          else echo "::warning title=not released::Add the repository secret TRIAL_KEY to release new versions."; fi
-      - uses: actions/checkout@v5
-        if: steps.key.outputs.there
-      - uses: actions/setup-node@v5
-        if: steps.key.outputs.there
-        with: { node-version: 22, cache: npm }
-      - uses: actions/setup-java@v5
-        if: steps.key.outputs.there
-        with: { distribution: temurin, java-version: 21, cache: gradle }
-      - if: steps.key.outputs.there
-        run: npm ci && npm run build && npx cap sync android
-      - name: Build and sign
-        if: steps.key.outputs.there
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: to-release }
+      - name: Sign
+        id: sign
         env:
           # The key every trial version is signed with. Android takes an update only if it matches.
           TRIAL_KEY: ${{ secrets.TRIAL_KEY }}
         run: |
-          export TRIAL_KEY_FILE="$RUNNER_TEMP/trial.p12"
-          trap 'rm -f "$TRIAL_KEY_FILE"' EXIT
-          echo "$TRIAL_KEY" | base64 -d > "$TRIAL_KEY_FILE"
-          cd android && ./gradlew :app:assembleDebug
+          if [ -z "$TRIAL_KEY" ]; then
+            echo "::warning title=not released::Add the repository secret TRIAL_KEY to release new versions."
+            exit 0
+          fi
+          key="$RUNNER_TEMP/trial.p12"
+          trap 'rm -f "$key"' EXIT
+          echo "$TRIAL_KEY" | base64 -d > "$key"
+          tool="$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner"
+          "$tool" sign --ks "$key" --ks-pass pass:android --out page-jumper.apk app-release-unsigned.apk
+          # The key that signed 0.8. Any other would leave every installed app behind.
+          "$tool" verify --print-certs page-jumper.apk | grep -q 3ac80b57f6a7da057656429dfad49c89f7e78d545657234ad4c7facff0c3aa0e
+          echo "done=yes" >> "$GITHUB_OUTPUT"
       - name: Release
-        if: steps.key.outputs.there
-        env: { GH_TOKEN: '${{ github.token }}' }
-        run: node e2e/release.mjs
+        if: steps.sign.outputs.done
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CODE: ${{ github.run_number }}
+        run: |
+          newest="$(gh release view --json tagName --jq .tagName 2>/dev/null | sed 's/^v0\.//')"
+          if [ "${newest:-0}" -ge "$CODE" ]; then
+            echo "::warning title=not released::0.$newest is out already, so 0.$CODE stays in."
+            exit 0
+          fi
+          printf '{"code":%s,"name":"0.%s","apk":"https://github.com/%s/releases/download/v0.%s/page-jumper.apk","sha256":"%s"}' \
+            "$CODE" "$CODE" "$GH_REPO" "$CODE" "$(sha256sum page-jumper.apk | cut -d' ' -f1)" > update.json
+          gh release create "v0.$CODE" page-jumper.apk update.json --target "$GITHUB_SHA" --latest --title "Page Jumper 0.$CODE" \
+            --notes "Trial version for Android. Installed apps from 0.8 on find it by themselves."

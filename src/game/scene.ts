@@ -1,5 +1,6 @@
 import { AUTO, Game, Scale, Scene, type GameObjects } from 'phaser'
 import { background, type Cutout, type Level, type Thing } from '../vision/level'
+import { PENS } from '../ui/pens'
 import { toCanvas } from '../ui/canvas'
 import { DT, hop, makeWorld, shift, start, step, type Event, type Input, type State, type World } from './physics'
 import { play } from './sound'
@@ -73,11 +74,25 @@ export function playLevel(
     input: { keyboard: false, mouse: false, touch: false, gamepad: false },
     scene,
   })
-  return { restart: (counted) => scene.again(counted ? scene.tries + 1 : 1), stop: () => game.destroy(true), peek: () => scene.peek(), tap: (x, y) => scene.tap(x, y) }
+  return { restart: (counted) => scene.again(counted ? scene.tries + 1 : 1), stop: () => end(game), peek: () => scene.peek(), tap: (x, y) => scene.tap(x, y) }
+}
+
+/** Phaser never lets go of a game that is over, so at least hand back its graphics memory. */
+function end(game: Game) {
+  const { canvas } = game
+  const gl = (game.renderer as { gl?: WebGLRenderingContext } | null)?.gl
+  game.events.once('destroy', () =>
+    setTimeout(() => {
+      gl?.getExtension('WEBGL_lose_context')?.loseContext()
+      canvas.width = canvas.height = 1
+    }),
+  )
+  game.destroy(true)
 }
 
 class PageScene extends Scene {
   private world: World
+  private things: Thing[]
   private state: State
   private hero!: GameObjects.Image
   private art: GameObjects.Image[] = []
@@ -87,6 +102,10 @@ class PageScene extends Scene {
   private searching = 0
   private arrow!: GameObjects.Image
   private rings!: GameObjects.Graphics
+  /** Signs over monsters and springs, for those who cannot tell red from green. */
+  private signs: (GameObjects.Image | null)[] = []
+  /** Seconds since this try began. */
+  private since = 0
   private stride = 0
   private squash = 0
   private waking = 0
@@ -106,6 +125,8 @@ class PageScene extends Scene {
   ) {
     super('page')
     this.world = makeWorld(level, setup)
+    // Big monsters may have been made smaller.
+    this.things = level.things.map((t, i) => ({ ...t, box: this.world.things[i].box }))
     this.state = start(this.world)
     if (setup.tape) this.state.held = setup.tape.held
   }
@@ -116,8 +137,8 @@ class PageScene extends Scene {
     if (onFrame) this.game.events.on('postrender', () => onFrame(this.game.canvas))
     this.textures.addCanvas('page', toCanvas(background(level)))
     this.add.image(0, 0, 'page').setOrigin(0)
-    this.art = level.things.map((t, i) => {
-      this.textures.addCanvas(`thing${i}`, toCanvas(t.sprite))
+    this.art = this.things.map((t, i) => {
+      this.textures.addCanvas(`thing${i}`, sized(toCanvas(t.sprite), t.box))
       // Monsters and springs sit on the ground, so they stretch from the bottom.
       const low = t.kind !== 'treasure'
       return this.add
@@ -144,6 +165,8 @@ class PageScene extends Scene {
     this.rings = this.add.graphics()
     this.textures.addCanvas('arrow', downArrow())
     this.arrow = this.add.image(0, 0, 'arrow').setOrigin(0.5, 1).setVisible(false)
+    for (const kind of ['monster', 'spring'] as const) this.textures.addCanvas(`sign-${kind}`, sign(kind === 'monster' ? 'red' : 'green'))
+    this.signs = this.things.map(({ kind }) => (kind === 'treasure' || this.setup.tape ? null : this.add.image(0, 0, `sign-${kind}`).setOrigin(0.5, 1).setVisible(false)))
     if (level.hero && !this.calm) {
       this.waking = WAKE
       play('wake')
@@ -200,11 +223,12 @@ class PageScene extends Scene {
     this.waking = 0
     this.idle = 0
     this.searching = 0
+    this.since = 0
     this.tweens.killAll()
     this.time.removeAllEvents()
     this.hero.setAlpha(1).setRotation(0)
     this.art.forEach((a, i) => {
-      const t = this.level.things[i]
+      const t = this.things[i]
       a.setVisible(true).setAlpha(1).setScale(1).setPosition(t.box.x + t.box.w / 2, t.box.y + (t.kind === 'treasure' ? t.box.h / 2 : t.box.h))
     })
     this.report()
@@ -213,6 +237,7 @@ class PageScene extends Scene {
   update(_: number, ms: number) {
     const dt = Math.min(0.05, ms / 1000)
     this.clock += dt
+    this.label(dt)
     if (this.waking > 0) {
       // A child in a hurry can cut this short.
       if (!this.setup.tape && (this.keys.left || this.keys.right || this.keys.jump)) this.waking = 0
@@ -233,6 +258,19 @@ class PageScene extends Scene {
     this.haunt()
     this.pose(dt)
     this.point(dt)
+  }
+
+  /** What each thing is, shown for a moment at the start of every try. */
+  private label(dt: number) {
+    this.since += dt
+    const show = this.since < 4 && this.state.status === 'play'
+    this.signs.forEach((sign, i) => {
+      if (!sign) return
+      const { box } = this.things[i]
+      const m = this.middle(i)
+      const top = m.y - box.h / 2 - 10
+      sign.setVisible(show).setPosition(m.x, top > sign.height ? top : m.y + box.h / 2 + 10 + sign.height)
+    })
   }
 
   /** The drawing stirs, stretches, and hops out of its frame. */
@@ -346,7 +384,7 @@ class PageScene extends Scene {
       this.time.delayedCall(380, () => {
         art.forEach((a, i) => {
           if (!state.taken[i]) return
-          const { box } = this.level.things[i]
+          const { box } = this.things[i]
           this.tweens.killTweensOf(a)
           a.setVisible(true).setAlpha(1).setPosition(box.x + box.w / 2, box.y + box.h / 2)
         })
@@ -413,7 +451,7 @@ class PageScene extends Scene {
       hero.setFlipX(face < 0)
       hero.setRotation(turn)
     }
-    this.level.things.forEach(({ kind, box }, i) => {
+    this.things.forEach(({ kind, box }, i) => {
       if (kind !== 'monster' || s.status === 'won') return
       const by = shift(world, s, i)
       const tremble = this.calm || i !== danger.i || danger.far > 120 ? 0 : Math.sin(this.clock * 40) * 2
@@ -431,7 +469,7 @@ class PageScene extends Scene {
       })
     if (this.calm) return
     this.art.forEach((a, i) => {
-      const { kind, box } = this.level.things[i]
+      const { kind, box } = this.things[i]
       const x = box.x + box.w / 2
       const y = kind === 'treasure' ? box.y + box.h / 2 : box.y + box.h
       if (s.status === 'won') {
@@ -452,6 +490,35 @@ class PageScene extends Scene {
       }
     })
   }
+}
+
+function sized(from: HTMLCanvasElement, { w, h }: { w: number; h: number }): HTMLCanvasElement {
+  if (from.width === w && from.height === h) return from
+  const c = document.createElement('canvas')
+  c.width = w
+  c.height = h
+  const g = c.getContext('2d')!
+  g.imageSmoothingQuality = 'high'
+  g.drawImage(from, 0, 0, w, h)
+  return c
+}
+
+/** The same little picture as on that pen. */
+function sign(css: string): HTMLCanvasElement {
+  const c = document.createElement('canvas')
+  c.width = c.height = 52
+  const g = c.getContext('2d')!
+  g.fillStyle = '#1f1c26'
+  g.beginPath()
+  g.arc(26, 26, 26, 0, 7)
+  g.fill()
+  g.translate(10, 9)
+  g.scale(1.25, 1.25)
+  g.strokeStyle = '#fff'
+  g.lineWidth = 3
+  g.lineCap = g.lineJoin = 'round'
+  for (const [, d] of PENS.find((p) => p.css === css)!.art.matchAll(/d="([^"]+)"/g)) g.stroke(new Path2D(d))
+  return c
 }
 
 function downArrow(): HTMLCanvasElement {

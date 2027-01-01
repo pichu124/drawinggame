@@ -10,7 +10,7 @@ interface Phone {
   film(piece: { data: string; first: boolean }): Promise<void>
   keepFilm(file: { name: string; type: string }): Promise<void>
   forgetPhoto(): Promise<void>
-  /** Ready means a new version is here and a person has to say yes to it. */
+  /** Ready means there is a new version and a person has to say yes to it. */
   update(): Promise<{ version: string; ready: boolean; failed: boolean }>
   installUpdate(): Promise<void>
 }
@@ -22,18 +22,36 @@ export function forgetPhoto() {
   void phone?.forgetPhoto().catch(() => {})
 }
 
-/** The trial app renews itself. The first time, a grown-up has to agree. */
+/** The trial app renews itself. The first time, a grown-up has to agree: a small sum keeps children out. */
 export function watchForUpdates() {
   if (!phone) return
   const $ = (id: string) => document.getElementById(id)!
+  const answer = $('update-answer') as HTMLInputElement
+  let product = 0
+  const ask = () => {
+    const a = 6 + Math.floor(Math.random() * 4)
+    const b = 6 + Math.floor(Math.random() * 4)
+    product = a * b
+    $('update-ask').textContent = `${a} × ${b}`
+    answer.value = ''
+  }
   const look = () =>
     phone!.update().then(({ version, ready, failed }) => {
-      $('version').textContent = `Version ${version}`
+      $('version').textContent = `Version ${version}. The app goes online only to look for a newer one.`
+      if ($('update').hidden && ready) ask()
       $('update').hidden = !ready
-      $('update-say').textContent = failed ? 'The new version could not be put in. Try again later.' : 'A new version of the game is ready.'
+      $('update-sum').hidden = false
+      $('update-say').textContent = failed ? 'The new version could not be put in. Try again later.' : 'A new version is ready.'
     }, () => {})
-  $('update-go').onclick = () => {
-    $('update-say').textContent = 'Say yes when the phone asks. The game will close, then open it again.'
+  $('update').onsubmit = (e) => {
+    e.preventDefault()
+    if (Number(answer.value) !== product) {
+      ask()
+      $('update-say').textContent = 'That is not right. Please ask a grown-up.'
+      return
+    }
+    answer.blur()
+    $('update-say').textContent = 'The phone will now ask if this app may put in its new version. Afterwards the game closes. Just open it again.'
     void phone!.installUpdate().catch(() => {})
   }
   window.addEventListener('phoneupdate', look)

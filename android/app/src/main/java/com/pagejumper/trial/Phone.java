@@ -193,6 +193,13 @@ public class Phone extends Plugin {
         if (photos != null) for (File photo : photos) photo.delete();
     }
 
+    /** The page stays where it is: nothing in it may open another address, here or in a browser. */
+    @Override
+    public Boolean shouldOverrideLoad(Uri url) {
+        boolean own = "data".equals(url.getScheme()) || "blob".equals(url.getScheme()) || "localhost".equals(url.getHost());
+        return own ? null : Boolean.TRUE;
+    }
+
     @PluginMethod
     public void update(PluginCall call) {
         call.resolve(new JSObject().put("version", BuildConfig.VERSION_NAME).put("ready", updater.needsTap()).put("failed", updater.hasFailed()));

@@ -150,3 +150,25 @@ describe('pages stay winnable with moving monsters', () => {
   for (let seed = 1; seed <= 12; seed++)
     test(`random page ${seed}`, () => expect(canWin(makeWorld(buildLevel(readInk(toImg(randomDrawing(seed))))))).toBe(true))
 })
+
+describe('a monster on the ground can always be jumped over', () => {
+  const star = line('blue', [[1080, 740], [1080, 741]], 40)
+  // One centimetre of A4 paper is about 40 pixels here.
+  const crown = (w: number, h: number) => line('red', [[620 - w / 2, 776], [620 - w / 2, 776 - h], [620 - w / 4, 776 - h * 0.6], [620, 776 - h], [620 + w / 4, 776 - h * 0.6], [620 + w / 2, 776 - h], [620 + w / 2, 776], [620 - w / 2, 776]])
+  for (const [what, shape] of Object.entries({ 'round, 4 cm': blob(620, 700, 160), 'round, 5 cm': blob(620, 680, 200), 'round, 7 cm': blob(620, 640, 280), 'a crown of 5 by 4 cm': crown(200, 160), 'a crown of 7 by 6 cm': crown(280, 240), 'spikes of 8 cm': crown(320, 50) }))
+    test(what, () => {
+      const level = load(GROUND, shape, star)
+      const w = makeWorld(level)
+      const i = w.things.findIndex((t) => t.kind === 'monster')
+      const [drawn, now] = [level.things[i].box, w.things[i].box]
+      expect(Math.abs(now.y + now.h - drawn.y - drawn.h)).toBeLessThan(2)
+      expect(w.things[i].mask.length).toBe(now.w * now.h)
+      expect(canWin(w)).toBe(true)
+    })
+  test('small ones and flying ones keep their size', () => {
+    for (const shape of [blob(700, 740, 75), blob(700, 300, 200)]) {
+      const level = load(GROUND, shape, star)
+      expect(makeWorld(level).things.map((t) => t.box)).toEqual(level.things.map((t) => t.box))
+    }
+  })
+})

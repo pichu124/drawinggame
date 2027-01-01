@@ -5,7 +5,7 @@ import { toCanvas } from './canvas'
 
 const $ = (id: string) => document.getElementById(id)!
 
-/** Let a person drag the four corners into place. Resolves when they press the button. */
+/** Let a person drag the four corners into place, then press the button. */
 export function askCorners(photo: Img, from: Quad | null, done: (q: Quad) => void) {
   const art = $('corner-art') as HTMLCanvasElement
   const src = toCanvas(photo)
