@@ -76,6 +76,22 @@ await check('the camera opens, and its picture comes back and is wiped', async (
   return `ended on: ${got}`
 })
 
+await check('a game can be opened and left again and again', async () => {
+  sh(`am force-stop ${APP}; am start -W -n ${APP}/.MainActivity`)
+  await screen('home', 60000)
+  await pickPhoto()
+  await screen('review', 40000)
+  for (let i = 0; i < 12; i++) {
+    await page(`document.querySelector('#go').click()`)
+    await until('the game', () => page(`document.querySelector('#stage canvas')?.width > 300`))
+    await wait(700)
+    await page(`document.querySelector('#leave').click()`)
+    await screen('review')
+  }
+  // Where the pixels are: a game that is over should leave next to nothing behind.
+  return sh(`dumpsys meminfo ${APP} | grep -E "TOTAL PSS|GL mtrack|EGL mtrack"`).replace(/\s+/g, ' ')
+})
+
 await check('a drawing becomes a game, won by touch', async () => {
   sh(`am force-stop ${APP}; am start -W -n ${APP}/.MainActivity`)
   await screen('home', 60000)
@@ -99,7 +115,7 @@ await check('the film is saved with the phone’s videos', async () => {
   await until('the film', () => page(`!document.querySelector('#film').hidden`), 60000)
   const film = await page(`(async () => { const f = await (await fetch(document.querySelector('#film').src)).blob(); return { type: f.type, size: f.size } })()`)
   await tap('#save-film')
-  const say = await until('an answer', () => page(`!document.querySelector('#film-say').hidden && document.querySelector('#film-say').textContent`), 40000)
+  const say = await until('an answer', () => page(`!document.querySelector('#film-say').hidden && document.querySelector('#film-say').textContent.replace('Saving…', '')`), 40000)
   shot('6-film')
   must(/Saved/.test(say), say)
   const files = sh('ls -l "/sdcard/Movies/Page Jumper/"')
@@ -156,7 +172,7 @@ await check('comes back if Android stops the page', async () => {
 const log = adb('logcat', '-d').toString()
 writeFileSync(`${out}log.txt`, log)
 await check('nothing went wrong in the log', async () => {
-  const wrong = log.split('\n').filter((l) => /AndroidRuntime.*FATAL|E Capacitor|Capacitor\/Console.*(Uncaught|Error)/.test(l))
+  const wrong = log.split('\n').filter((l) => /AndroidRuntime.*FATAL|Fatal signal.*(pagejumper|webview)|E Capacitor|Capacitor\/Console.*(Uncaught|Error)/.test(l))
   must(!wrong.length, wrong.slice(0, 5).join(' | '))
 })
 process.exit(bad ? 1 : 0)

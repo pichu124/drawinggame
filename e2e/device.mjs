@@ -75,6 +75,11 @@ export async function place(sel) {
 }
 export const tap = async (sel) => { const p = await place(sel); sh(`input tap ${p.x} ${p.y}`) }
 
+/** What the log says about an app that crashed or was stopped. */
+export const ends = () => sh('logcat -d -b main,system,crash').split('\n')
+  .filter((l) => /Fatal signal|Abort message|Cause: | #0[0-5] pc|FATAL|lowmemorykiller: Kill|Renderer process.*(crash|gone)/.test(l) || (l.includes(APP) && /has died|Killing|Force stopping|ANR in/.test(l)))
+  .map((l) => l.replace(/^\S+ (\S+) +\d+ +\d+ /, '$1 ').slice(0, 170))
+
 export let bad = 0
 export const said = []
 const tell = (line) => {
@@ -87,7 +92,8 @@ export async function check(name, fn) {
     tell(`::notice title=ok::${name}${say ? ` - ${say}` : ''}`)
   } catch (e) {
     bad++
-    tell(`::error title=FAIL::${name} - ${e.message.replace(/\n/g, ' ')}`)
+    const where = e.stack?.match(/(phone|update)\.mjs:\d+/)?.[0] ?? ''
+    tell(`::error title=FAIL::${name} - ${e.message.replace(/\n/g, ' ')} (${where}; app ${sh(`pidof ${APP}`) || 'not running'}; ${ends().slice(-12).join(' | ')})`)
     try { shot(`fail-${bad}`) } catch { /* nothing to see */ }
   }
 }
