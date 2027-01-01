@@ -26,23 +26,39 @@ const heard = (what) => until(what, () => sh('logcat -d -s Updater:*').includes(
 
 sh(`pm uninstall ${APP}; settings put secure immersive_mode_confirmations confirmed; logcat -c`)
 adb('install', apk(3))
-// Only wifi, and wifi that says whether it costs money.
+/** The networks there are, which of them is in use, and whether Android thinks it costs money. */
+const nets = () => {
+  const all = sh('dumpsys connectivity')
+  const use = all.match(/Active default network: (\S+)/)?.[1]
+  const each = [...all.matchAll(/NetworkAgentInfo\{.*network\{(\d+)\}.*/g)].map(([l, id]) => `${id} ${/Transports: (\w+)/.exec(l)?.[1]} ${/NOT_METERED/.test(l) ? 'free' : 'paid'}${/VALIDATED/.test(l) ? '' : ' untested'}`)
+  return { free: each.some((n) => n.startsWith(`${use} `) && / free/.test(n)), say: `in use ${use} of ${[...new Set(each)].join(', ')}; ${sh('ping -c1 -W2 10.0.2.2 | tail -2 | head -1')}; ${sh('cmd wifi status').slice(0, 130).replace(/\n/g, ' ')}` }
+}
 const costs = (yes) => sh(`cmd netpolicy set metered-network AndroidWifi ${yes}`)
-sh('svc wifi enable; svc data disable')
-await until('wifi', () => /AndroidWifi/.test(sh('cmd wifi status')), 60000).catch((e) => console.log(`::warning title=wifi::${e.message} ${sh('cmd wifi status').slice(0, 200).replace(/\n/g, ' ')}`))
+
+await check('there is a network that costs nothing', async () => {
+  const first = nets()
+  if (first.free) return first.say
+  sh('svc wifi enable')
+  await wait(3000)
+  sh('cmd wifi connect-network AndroidWifi open')
+  await until('free network', () => nets().free, 45000).catch(() => { throw new Error(`first ${first.say}; now ${nets().say}`) })
+  return `first ${first.say}; now ${nets().say}`
+})
 
 await check('where the network costs money it asks before it downloads', async () => {
   costs(true)
-  await wait(2000)
-  await open()
-  await heard('waits for a tap or for wifi')
-  await until('the offer', () => page(`!document.querySelector('#update').hidden`))
-  close()
-  costs(false)
-  await wait(2000)
+  try {
+    await until('a network that costs money', () => !nets().free, 15000)
+    await open()
+    await heard('waits for a tap or for wifi')
+    await until('the offer', () => page(`!document.querySelector('#update').hidden`))
+  } finally {
+    close()
+    costs(false)
+  }
+  await until('a free network', () => nets().free, 30000)
   sh('logcat -c')
 })
-
 await check('a damaged download is thrown away', async () => {
   damaged = true
   await open()

@@ -77,7 +77,7 @@ export const tap = async (sel) => { const p = await place(sel); sh(`input tap ${
 
 /** What the log says about an app that crashed or was stopped. */
 export const ends = () => sh('logcat -d -b main,system,crash').split('\n')
-  .filter((l) => /Fatal signal|Abort message|Cause: | #0[0-5] pc|FATAL|lowmemorykiller: Kill|Renderer process.*(crash|gone)/.test(l) || (l.includes(APP) && /has died|Killing|Force stopping|ANR in/.test(l)))
+  .filter((l) => /Fatal signal|Abort message|Cause: | #0[0-5] pc|FATAL|lowmemorykiller: Kill|Renderer process.*(crash|gone)/.test(l) || (l.includes(APP) && /has died|Killing|Force stopping|ANR in/.test(l)) || / Updater *:/.test(l))
   .map((l) => l.replace(/^\S+ (\S+) +\d+ +\d+ /, '$1 ').slice(0, 170))
 
 export let bad = 0
